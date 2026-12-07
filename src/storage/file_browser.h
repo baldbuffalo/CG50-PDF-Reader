@@ -1,22 +1,19 @@
 #ifndef CG50PDF_FILE_BROWSER_H
 #define CG50PDF_FILE_BROWSER_H
 
-#include <stddef.h>
-
 #define FB_PATH_MAX 256
-#define FB_NAME_MAX 80
-#define FB_MAX_FILES 48
+#define FB_MAX_FILES 96
 
 /*
- * Search the common gint storage mount points for PDF files in the top-level
- * directory. Returns the number of files found, or -1 if no mount could be
- * opened. The caller supplies room for FB_MAX_FILES names.
+ * Scan the first accessible calculator storage mount recursively.
+ * Absolute paths are returned so PDFs in subdirectories can be opened
+ * without moving them. The result is capped at FB_MAX_FILES.
  */
 int file_browser_scan(char root_out[FB_PATH_MAX],
-    char files_out[FB_MAX_FILES][FB_NAME_MAX]);
+    char files_out[FB_MAX_FILES][FB_PATH_MAX]);
 
-/* Safely join a storage root and a file name into an absolute path. */
-int file_browser_make_path(char *out, size_t out_size,
-    const char *root, const char *file_name);
+/* Exposed for deterministic host tests and alternate storage mounts. */
+int file_browser_scan_root(const char *root,
+    char files_out[FB_MAX_FILES][FB_PATH_MAX]);
 
 #endif
