@@ -1,226 +1,156 @@
 #include <gint/display.h>
 #include <gint/keyboard.h>
-
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-
-#include "pdf/pdf_document.h"
+#include "pdf/pdf_reader.h"
 #include "storage/file_browser.h"
 
-typedef enum {
-    SCREEN_HOME = 0,
-    SCREEN_FILES,
-    SCREEN_DOCUMENT,
-    SCREEN_ERROR,
-} screen_t;
+typedef enum { HOME, FILES, READER, JUMP, ERROR_SCREEN } screen_t;
+static char root[FB_PATH_MAX], files[FB_MAX_FILES][FB_NAME_MAX];
+static int count, selected, scroll, text_scroll, jump_len;
+static char jump_text[6], error_text[72];
+static pdf_reader_t pdf;
+static size_t bookmark_page;
+static int bookmark_valid;
+static char bookmark_file[FB_PATH_MAX];
 
-#define COLOR_BACKGROUND C_RGB(30, 30, 29)
-#define COLOR_HEADER     C_RGB(2, 12, 23)
-#define COLOR_ACCENT     C_RGB(8, 22, 31)
-#define COLOR_MUTED      C_RGB(17, 20, 22)
-
-static char storage_root[FB_PATH_MAX];
-static char pdf_files[FB_MAX_FILES][FB_NAME_MAX];
-static int pdf_file_count = 0;
-static int selected_file = 0;
-static int file_scroll = 0;
-static pdf_document_t opened_document;
-static char error_message[64];
-
-static void draw_header(const char *title)
-{
-    drect(0, 0, DWIDTH - 1, 27, COLOR_HEADER);
-    dtext(12, 8, C_WHITE, title);
-    dline(0, 28, DWIDTH - 1, 28, C_BLUE);
+static void header(const char *s) {
+    drect(0,0,DWIDTH-1,27,C_RGB(8,18,32)); dtext(10,8,C_WHITE,s);
+    dline(0,28,DWIDTH-1,28,C_BLUE);
 }
-
-static void draw_footer(const char *left, const char *right)
-{
-    dline(0, 199, DWIDTH - 1, 199, COLOR_MUTED);
-    dtext(10, 207, C_BLACK, left);
-    dtext(250, 207, C_BLACK, right);
+static void footer(const char *a,const char *b) {
+    dline(0,199,DWIDTH-1,199,C_LIGHT); dtext(8,207,C_BLACK,a);
+    dtext(260,207,C_BLACK,b);
 }
-
-static void draw_home(void)
-{
-    dclear(C_WHITE);
-    draw_header("CG50 PDF READER");
-
-    drect(14, 48, DWIDTH - 15, 137, COLOR_BACKGROUND);
-    dtext(28, 62, C_WHITE, "Read PDF files on your calculator");
-    dtext(28, 83, C_WHITE, "Documents stay in their original PDF format.");
-    drect_border(27, 103, DWIDTH - 28, 128,
-        COLOR_ACCENT, 1, C_BLUE);
-    dtext(42, 113, C_WHITE, "OPEN A PDF");
-
-    dtext(16, 155, C_BLACK, "Copy PDF files to calculator storage over USB.");
-    dtext(16, 172, C_BLACK, "This development build validates PDF files;");
-    dtext(16, 185, C_BLACK, "page rendering is the next implementation step.");
-    draw_footer("EXE  Open PDF", "EXIT  Quit");
-    dupdate();
+static void home(void) {
+    dclear(C_WHITE); header("CG50 PDF READER");
+    drect(12,45,DWIDTH-13,132,C_RGB(25,32,42));
+    dtext(25,58,C_WHITE,"Read PDF files on your fx-CG50");
+    dtext(25,79,C_WHITE,"Open original .pdf files from storage.");
+    dtext(25,101,C_WHITE,"No page-photo conversion.");
+    dtext(15,151,C_BLACK,"Text-based PDF reading with page navigation.");
+    dtext(15,169,C_BLACK,"Scans and page graphics are not rendered yet.");
+    footer("EXE  Browse PDFs","EXIT  Quit"); dupdate();
 }
-
-static void draw_file_list(void)
-{
-    dclear(C_WHITE);
-    draw_header("SELECT A PDF");
-
-    char location[48];
-    snprintf(location, sizeof location, "Storage: %.38s", storage_root);
-    dtext(10, 36, C_BLACK, location);
-
-    if(pdf_file_count < 0)
-    {
-        dtext(12, 76, C_RED, "Storage could not be opened.");
-        dtext(12, 94, C_BLACK, "Reconnect the calculator in USB Flash mode.");
-    }
-    else if(pdf_file_count == 0)
-    {
-        dtext(12, 76, C_BLACK, "No PDF files found.");
-        dtext(12, 94, C_BLACK, "Copy a .pdf file to storage root and retry.");
-    }
-    else
-    {
-        const int row_height = 13;
-        const int visible_rows = 11;
-        int last = file_scroll + visible_rows;
-        if(last > pdf_file_count) last = pdf_file_count;
-
-        for(int i = file_scroll; i < last; i++)
-        {
-            int row = i - file_scroll;
-            int y = 55 + row * row_height;
-            if(i == selected_file)
-            {
-                drect(7, y - 2, DWIDTH - 8, y + 10, COLOR_ACCENT);
-                dtext(13, y, C_WHITE, "> ");
-                dtext(27, y, C_WHITE, pdf_files[i]);
-            }
-            else
-            {
-                dtext(27, y, C_BLACK, pdf_files[i]);
-            }
+static void list_screen(void) {
+    dclear(C_WHITE); header("PDF FILES");
+    dtext(8,36,C_BLACK,root);
+    if(count<=0) {
+        dtext(12,80,C_BLACK,count<0?"Storage unavailable":"No PDF files found");
+        dtext(12,99,C_BLACK,"Copy PDFs to the calculator storage root.");
+    } else {
+        for(int i=scroll;i<count && i<scroll+11;i++) {
+            int y=54+(i-scroll)*13;
+            if(i==selected) { drect(5,y-2,DWIDTH-6,y+10,C_RGB(8,22,34)); dtext(12,y,C_WHITE,">"); dtext(25,y,C_WHITE,files[i]); }
+            else dtext(25,y,C_BLACK,files[i]);
         }
     }
-
-    draw_footer("UP/DOWN  Select", "EXE  Open");
-    dupdate();
+    footer("UP/DOWN Select","EXE Open"); dupdate();
 }
-
-static void draw_document(void)
-{
+static size_t line_count(const char *s) {
+    size_t n=1; if(!s)return n; while(*s) { if(*s++=='\n')n++; } return n;
+}
+static const char *line_start(const char *s,size_t index) {
+    while(s && *s && index) { if(*s++=='\n')index--; } return s?s:"";
+}
+static void reader_screen(void) {
     dclear(C_WHITE);
-    draw_header("PDF FILE CHECK");
-
-    drect(10, 42, DWIDTH - 11, 179, COLOR_BACKGROUND);
-    dtext(22, 54, C_WHITE, "Document:");
-    dtext(22, 72, C_WHITE, opened_document.path);
-
-    char line[64];
-    snprintf(line, sizeof line, "PDF version: %s", opened_document.version);
-    dtext(22, 102, C_WHITE, line);
-    snprintf(line, sizeof line, "File size: %ld bytes", opened_document.file_size);
-    dtext(22, 119, C_WHITE, line);
-    snprintf(line, sizeof line, "Header offset: %ld", opened_document.header_offset);
-    dtext(22, 136, C_WHITE, line);
-
-    dtext(22, 158, C_GREEN, "PDF signature verified.");
-    dtext(14, 185, C_BLACK, "The PDF page parser and renderer are not in this build yet.");
-    draw_footer("EXIT  Back to files", "");
-    dupdate();
+    char title[48]; snprintf(title,sizeof title,"PAGE %u / %u",(unsigned)(pdf.page_index+1),(unsigned)pdf.page_count);
+    header(title);
+    size_t lines=line_count(pdf.page_text);
+    size_t max=lines>12?lines-12:0;
+    if((size_t)text_scroll>max)text_scroll=(int)max;
+    for(int i=0;i<12 && (size_t)(text_scroll+i)<lines;i++) {
+        const char *p=line_start(pdf.page_text,(size_t)text_scroll+i);
+        char line[51]; size_t j=0;
+        while(p[j] && p[j]!='\n' && j<50) { unsigned char c=(unsigned char)p[j]; line[j]=(c>=32 && c<127)?(char)c:'?'; j++; }
+        line[j]=0; dtext(7,37+i*13,C_BLACK,line);
+    }
+    char status[40]; snprintf(status,sizeof status,"Line %d / %u",text_scroll+1,(unsigned)lines);
+    dtext(8,185,C_BLUE,status);
+    footer("LEFT/RIGHT Page  UP/DOWN Scroll","F1 Jump"); dupdate();
 }
-
-static void draw_error(void)
-{
-    dclear(C_WHITE);
-    draw_header("CANNOT OPEN PDF");
-    dtext(14, 72, C_RED, error_message);
-    dtext(14, 95, C_BLACK, "Choose another file or check the storage copy.");
-    draw_footer("EXIT  Back to files", "");
-    dupdate();
+static void error_screen(void) {
+    dclear(C_WHITE); header("PDF READER ERROR");
+    dtext(12,74,C_RED,error_text); dtext(12,98,C_BLACK,"Press EXIT to return.");
+    footer("EXIT Back",""); dupdate();
 }
-
-int main(void)
-{
-    screen_t screen = SCREEN_HOME;
-    draw_home();
-
-    while(1)
-    {
-        int key = getkey().key;
-
-        if(screen == SCREEN_HOME)
-        {
-            if(key == KEY_EXE)
-            {
-                pdf_file_count = file_browser_scan(storage_root, pdf_files);
-                selected_file = 0;
-                file_scroll = 0;
-                screen = SCREEN_FILES;
-                draw_file_list();
+static void load_bookmark(const char *name) {
+    bookmark_valid=0; bookmark_page=0;
+    FILE *f=fopen(bookmark_file,"r"); if(!f)return;
+    char saved[FB_NAME_MAX]; unsigned page;
+    if(fscanf(f,"%79s %u",saved,&page)==2 && !strcmp(saved,name)) { bookmark_page=page; bookmark_valid=1; }
+    fclose(f);
+}
+static void save_bookmark(void) {
+    FILE *f=fopen(bookmark_file,"w"); if(!f)return;
+    fprintf(f,"%s %u\n",files[selected],(unsigned)pdf.page_index); fclose(f);
+}
+static int open_selected(size_t page) {
+    char path[PDF_READER_PATH_MAX];
+    if(file_browser_make_path(path,sizeof path,root,files[selected])) return PDF_READER_OPEN_FAILED;
+    return pdf_reader_open(&pdf,path,page);
+}
+static int digit(int k) {
+    if(k>=KEY_0 && k<=KEY_9) return k-KEY_0;
+    return -1;
+}
+int main(void) {
+    screen_t screen=HOME; memset(&pdf,0,sizeof pdf); home();
+    while(1) {
+        int key=getkey().key;
+        if(screen==HOME) {
+            if(key==KEY_EXIT)break;
+            if(key==KEY_EXE) {
+                count=file_browser_scan(root,files); selected=scroll=0;
+                snprintf(bookmark_file,sizeof bookmark_file,"%s/CG50PDF.BMK",root);
+                screen=FILES; list_screen();
             }
-            else if(key == KEY_EXIT)
-            {
-                break;
+        } else if(screen==FILES) {
+            if(key==KEY_EXIT) {screen=HOME;home();}
+            else if(count>0 && key==KEY_UP && selected>0) {selected--;if(selected<scroll)scroll--;list_screen();}
+            else if(count>0 && key==KEY_DOWN && selected+1<count) {selected++;if(selected>=scroll+11)scroll++;list_screen();}
+            else if(count>0 && key==KEY_EXE) {
+                load_bookmark(files[selected]);
+                size_t start=bookmark_valid?bookmark_page:0;
+                int r=open_selected(start);
+                if(r!=PDF_READER_OK && start!=0) r=open_selected(0);
+                if(r==PDF_READER_OK) {text_scroll=0;screen=READER;reader_screen();}
+                else {snprintf(error_text,sizeof error_text,"%s",pdf_reader_result_message((pdf_reader_result_t)r,pdf.engine_error));screen=ERROR_SCREEN;error_screen();}
             }
-        }
-        else if(screen == SCREEN_FILES)
-        {
-            if(key == KEY_EXIT)
-            {
-                screen = SCREEN_HOME;
-                draw_home();
-            }
-            else if(pdf_file_count > 0 && key == KEY_UP)
-            {
-                if(selected_file > 0) selected_file--;
-                if(selected_file < file_scroll) file_scroll = selected_file;
-                draw_file_list();
-            }
-            else if(pdf_file_count > 0 && key == KEY_DOWN)
-            {
-                if(selected_file + 1 < pdf_file_count) selected_file++;
-                if(selected_file >= file_scroll + 11) file_scroll++;
-                draw_file_list();
-            }
-            else if(pdf_file_count > 0 && key == KEY_EXE)
-            {
-                char path[PDF_DOCUMENT_PATH_MAX];
-                pdf_document_result_t result;
-
-                if(file_browser_make_path(path, sizeof path,
-                    storage_root, pdf_files[selected_file]) != 0)
-                {
-                    result = PDF_DOCUMENT_PATH_TOO_LONG;
+        } else if(screen==READER) {
+            if(key==KEY_EXIT) {save_bookmark();pdf_reader_close(&pdf);screen=FILES;list_screen();}
+            else if(key==KEY_LEFT || key==KEY_RIGHT) {
+                size_t next=pdf.page_index;
+                if(key==KEY_LEFT && next)next--;
+                if(key==KEY_RIGHT && next+1<pdf.page_count)next++;
+                if(next!=pdf.page_index) {
+                    int r=pdf_reader_goto_page(&pdf,next);
+                    if(r==PDF_READER_OK)text_scroll=0;
+                    else snprintf(error_text,sizeof error_text,"%s",pdf_reader_result_message((pdf_reader_result_t)r,pdf.engine_error));
+                    if(r==PDF_READER_OK)reader_screen();else {screen=ERROR_SCREEN;error_screen();}
                 }
-                else
-                {
-                    result = pdf_document_open(path, &opened_document);
+            } else if(key==KEY_UP) {if(text_scroll>0)text_scroll--;reader_screen();}
+            else if(key==KEY_DOWN) {text_scroll++;reader_screen();}
+            else if(key==KEY_F1) {jump_len=0;jump_text[0]=0;screen=JUMP;dclear(C_WHITE);header("GO TO PAGE");dtext(12,70,C_BLACK,"Enter page number:");dtext(12,96,C_BLUE,jump_text);footer("EXE Confirm  EXIT Cancel","");dupdate();}
+        } else if(screen==JUMP) {
+            if(key==KEY_EXIT) {screen=READER;reader_screen();}
+            else if(key==KEY_DEL) {jump_len=0;jump_text[0]=0;}
+            else if(key==KEY_EXE && jump_len) {
+                unsigned long p=strtoul(jump_text,NULL,10);
+                if(p>0 && p<=pdf.page_count) {
+                    int r=pdf_reader_goto_page(&pdf,(size_t)(p-1));
+                    if(r==PDF_READER_OK) {text_scroll=0;screen=READER;reader_screen();}
+                    else {snprintf(error_text,sizeof error_text,"%s",pdf_reader_result_message((pdf_reader_result_t)r,pdf.engine_error));screen=ERROR_SCREEN;error_screen();}
                 }
-
-                if(result == PDF_DOCUMENT_OK)
-                {
-                    screen = SCREEN_DOCUMENT;
-                    draw_document();
-                }
-                else
-                {
-                    snprintf(error_message, sizeof error_message, "%s",
-                        pdf_document_result_message(result));
-                    screen = SCREEN_ERROR;
-                    draw_error();
-                }
+            } else {
+                int n=digit(key); if(n>=0 && jump_len<5) {jump_text[jump_len++]=(char)('0'+n);jump_text[jump_len]=0;}
             }
-        }
-        else if(screen == SCREEN_DOCUMENT || screen == SCREEN_ERROR)
-        {
-            if(key == KEY_EXIT)
-            {
-                screen = SCREEN_FILES;
-                draw_file_list();
-            }
+            if(screen==JUMP) {dclear(C_WHITE);header("GO TO PAGE");dtext(12,70,C_BLACK,"Enter page number:");dtext(12,96,C_BLUE,jump_text);footer("EXE Confirm  EXIT Cancel","");dupdate();}
+        } else if(screen==ERROR_SCREEN) {
+            if(key==KEY_EXIT) {screen=pdf.document?READER:FILES;if(screen==READER)reader_screen();else list_screen();}
         }
     }
-
-    return 0;
+    pdf_reader_close(&pdf); return 0;
 }
