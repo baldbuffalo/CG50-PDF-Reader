@@ -27,6 +27,9 @@ static void add_file(const char *path,
     size_t length = strlen(path);
     if(length == 0 || length >= FB_PATH_MAX) return;
 
+    for(int i = 0; i < *count; i++)
+        if(strcmp(files_out[i], path) == 0) return;
+
     memcpy(files_out[*count], path, length + 1);
     (*count)++;
 }
@@ -105,15 +108,32 @@ int file_browser_scan(char root_out[FB_PATH_MAX],
     if(!root_out || !files_out) return -1;
     root_out[0] = '\0';
 
+    int found_mount = 0;
+    int count = 0;
+
+    /*
+     * Search every known mount. Some OS configurations expose storage
+     * through /storage or /fls0 separately, while others expose it through /.
+     * Duplicate absolute paths are ignored when mounts overlap.
+     */
     for(size_t i = 0; i < sizeof roots / sizeof roots[0]; i++)
     {
-        int count = file_browser_scan_root(roots[i], files_out);
-        if(count < 0) continue;
+        DIR *probe = opendir(roots[i]);
+        if(!probe) continue;
+        closedir(probe);
 
-        strncpy(root_out, roots[i], FB_PATH_MAX - 1);
-        root_out[FB_PATH_MAX - 1] = '\0';
-        return count;
+        if(!found_mount)
+        {
+            strncpy(root_out, roots[i], FB_PATH_MAX - 1);
+            root_out[FB_PATH_MAX - 1] = '\0';
+            found_mount = 1;
+        }
+
+        if(count < FB_MAX_FILES)
+            scan_directory(roots[i], 0, files_out, &count);
     }
 
-    return -1;
+    if(!found_mount) return -1;
+    sort_files(files_out, count);
+    return count;
 }
