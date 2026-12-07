@@ -18,6 +18,7 @@ printf '%s\n' \
   '/src/third_party/miniz.c' \
   '/src/third_party/miniz.h' \
   '/src/third_party/stb_truetype.h' \
+  '/src/third_party/stb_image.h' \
   | git -C "$DEPS" sparse-checkout set --no-cone --stdin
 git -C "$DEPS" checkout --detach "$PIN"
 
@@ -28,7 +29,8 @@ for file in \
   ncrypto/src/nc_aes.c \
   ncrypto/src/nc_hash.c \
   src/third_party/miniz.c \
-  src/third_party/stb_truetype.h
+  src/third_party/stb_truetype.h \
+  src/third_party/stb_image.h
 do
   test -s "$DEPS/$file"
 done
