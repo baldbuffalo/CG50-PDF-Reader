@@ -82,6 +82,90 @@ static int get_page_box(const npdf_value *page, double box[4])
         && box[2] > box[0] && box[3] > box[1];
 }
 
+static int inherit_page_attributes(pdf_reader_t *reader)
+{
+    static const char *const keys[] = {
+        "MediaBox", "CropBox", "Resources", "Rotate"
+    };
+    uint32_t visited[32];
+    size_t visited_count = 0;
+
+    const npdf_value *parent =
+        npdf_value_dict_get_const(&reader->page, "Parent");
+    while(parent && parent->kind == NPDF_VALUE_REFERENCE
+        && visited_count < sizeof visited / sizeof visited[0])
+    {
+        uint32_t object_number = parent->as.ref.object_number;
+        uint16_t generation = parent->as.ref.generation;
+        int already_seen = 0;
+        for(size_t i = 0; i < visited_count; i++)
+        {
+            if(visited[i] == object_number)
+            {
+                already_seen = 1;
+                break;
+            }
+        }
+        if(already_seen) break;
+        visited[visited_count++] = object_number;
+
+        npdf_resolved_object resolved =
+            npdf_document_load_object(reader->document, object_number,
+                generation);
+        if(!resolved.success || resolved.value.kind != NPDF_VALUE_DICT)
+        {
+            npdf_resolved_object_destroy(&resolved);
+            break;
+        }
+
+        for(size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        {
+            if(npdf_value_dict_get_const(&reader->page, keys[i])) continue;
+
+            const npdf_value *inherited =
+                npdf_value_dict_get_const(&resolved.value, keys[i]);
+            if(!inherited) continue;
+
+            npdf_value copy;
+            npdf_value_init(&copy);
+            if(!npdf_value_copy(&copy, inherited)
+                || !npdf_value_dict_set(&reader->page, keys[i], &copy))
+            {
+                npdf_value_destroy(&copy);
+                npdf_resolved_object_destroy(&resolved);
+                return 0;
+            }
+        }
+
+        const npdf_value *next =
+            npdf_value_dict_get_const(&resolved.value, "Parent");
+        uint32_t next_object = 0;
+        uint16_t next_generation = 0;
+        if(next && next->kind == NPDF_VALUE_REFERENCE)
+        {
+            next_object = next->as.ref.object_number;
+            next_generation = next->as.ref.generation;
+        }
+
+        npdf_resolved_object_destroy(&resolved);
+        if(next_object == 0) break;
+
+        /* Load the next parent on the following iteration without retaining
+         * a pointer into the object that was just destroyed. */
+        npdf_value parent_copy;
+        npdf_value_init(&parent_copy);
+        npdf_value_set_reference(&parent_copy, next_object, next_generation);
+        if(!npdf_value_dict_set(&reader->page, "Parent", &parent_copy))
+        {
+            npdf_value_destroy(&parent_copy);
+            return 0;
+        }
+        parent = npdf_value_dict_get_const(&reader->page, "Parent");
+    }
+
+    return 1;
+}
+
 void pdf_reader_close(pdf_reader_t *reader)
 {
     if(!reader) return;
@@ -141,6 +225,13 @@ pdf_reader_result_t pdf_reader_goto_page(pdf_reader_t *reader, size_t page)
     if(!npdf_document_get_page(reader->document, (uint32_t)page,
             &reader->page))
         return PDF_READER_PAGE_FAILED;
+
+    if(!inherit_page_attributes(reader))
+    {
+        npdf_value_destroy(&reader->page);
+        npdf_value_init(&reader->page);
+        return PDF_READER_OUT_OF_MEMORY;
+    }
 
     if(!get_page_box(&reader->page, reader->page_box))
     {
