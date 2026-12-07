@@ -2,7 +2,7 @@
 #define CG50PDF_FILE_BROWSER_H
 
 #define FB_PATH_MAX 256
-#define FB_MAX_FILES 96
+#define FB_MAX_FILES 128
 
 /*
  * Scan the first accessible calculator storage mount recursively.
