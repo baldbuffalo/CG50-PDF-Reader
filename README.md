@@ -4,7 +4,7 @@ A native PDF page viewer for the Casio fx-CG50. Copy ordinary `.pdf` files to ca
 
 ## Current implementation
 
-- Scans the first available calculator storage mount recursively, including nested directories.
+- Scans all accessible calculator storage mounts recursively, including nested directories.
 - Lists up to 128 discovered PDFs using their full paths, and opens each file in place.
 - Renders the visible section of the original PDF page using the pinned NanoPDF pure-C11 renderer.
 - Displays text, vector artwork and supported embedded images together as one page.
@@ -14,7 +14,7 @@ A native PDF page viewer for the Casio fx-CG50. Copy ordinary `.pdf` files to ca
 - Renders only the visible part of a page at a time to limit temporary framebuffer memory.
 - Leaves the original PDF file unchanged.
 
-The scan starts at the first accessible mount in this order: `/storage`, `/fls0`, then `/`. Directory recursion is limited to 12 levels and the library stores up to 128 results. The maximum PDF file size is currently 2 MiB; actual usable size can be lower if the document needs substantial parser memory.
+The app searches `/storage`, `/fls0` and `/`, merging accessible results and removing duplicate paths when mounts overlap. Directory recursion is limited to 12 levels and the library stores up to 128 results. The maximum PDF file size is currently 2 MiB; actual usable size can be lower if the document needs substantial parser memory.
 
 ## Display fidelity and PDF support
 
