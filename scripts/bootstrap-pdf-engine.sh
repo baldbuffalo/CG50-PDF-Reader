@@ -1,18 +1,36 @@
 #!/usr/bin/env sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-DEPS="$ROOT/.deps/tspdf"
-VERSION="v0.5.1"
-mkdir -p "$ROOT/.deps"
+DEPS="$ROOT/.deps/nanopdf"
+PIN="27a0582456509df1f6995ae5467ccfa52e689446"
+URL="https://github.com/lighttransport/nanopdf.git"
+
 if [ ! -d "$DEPS/.git" ]; then
-  rm -rf "$DEPS"
-  git clone --depth 1 --branch "$VERSION" https://github.com/be-lang/tspdf.git "$DEPS"
+  mkdir -p "$ROOT/.deps"
+  git clone --filter=blob:none --no-checkout "$URL" "$DEPS"
 fi
-mkdir -p "$DEPS/build/amalgamation"
-# Generate the single-file source directly. The upstream make target also
-# compiles its optional demo with stricter host flags, which are unrelated to
-# the fx-CG cross-build and can fail on newer C compilers.
-sh "$DEPS/scripts/amalgamate.sh" "$DEPS/build/amalgamation"
-test -s "$DEPS/build/amalgamation/tspdf.c"
-test -s "$DEPS/build/amalgamation/tspdf.h"
-echo "Prepared tspdf $VERSION"
+
+git -C "$DEPS" fetch --depth 1 origin "$PIN"
+git -C "$DEPS" sparse-checkout init --no-cone
+printf '%s\n' \
+  '/npdf/' \
+  '/ncrypto/' \
+  '/src/third_party/miniz.c' \
+  '/src/third_party/miniz.h' \
+  '/src/third_party/stb_truetype.h' \
+  | git -C "$DEPS" sparse-checkout set --no-cone --stdin
+git -C "$DEPS" checkout --detach "$PIN"
+
+for file in \
+  npdf/npdf.h \
+  npdf/internal/npdf-render.c \
+  npdf/internal/npdf-document.c \
+  ncrypto/src/nc_aes.c \
+  ncrypto/src/nc_hash.c \
+  src/third_party/miniz.c \
+  src/third_party/stb_truetype.h
+do
+  test -s "$DEPS/$file"
+done
+
+echo "Prepared NanoPDF C11 renderer at $PIN"
