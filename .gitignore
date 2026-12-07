@@ -1,0 +1,10 @@
+/build/
+/build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+*.g3a
+*.g1a
+*.bin
+*.elf
+*.map
