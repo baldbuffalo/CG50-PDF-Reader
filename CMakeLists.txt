@@ -1,20 +1,64 @@
 cmake_minimum_required(VERSION 3.15)
 project(CG50PDFReader C)
+
 include(GenerateG3A)
 find_package(Gint 2.9 REQUIRED)
-set(TSPDF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.deps/tspdf/build/amalgamation")
-if(NOT EXISTS "${TSPDF_DIR}/tspdf.c" OR NOT EXISTS "${TSPDF_DIR}/tspdf.h")
-  message(FATAL_ERROR "PDF engine missing. Run sh scripts/bootstrap-pdf-engine.sh first.")
+
+set(NANOPDF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.deps/nanopdf")
+if(NOT EXISTS "${NANOPDF_DIR}/npdf/npdf.h")
+  message(FATAL_ERROR "PDF renderer missing. Run sh scripts/bootstrap-pdf-engine.sh first.")
 endif()
+
+set(NANOPDF_C11_SOURCES
+  "${NANOPDF_DIR}/npdf/internal/npdf-log.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-stream.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-imap.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-object.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-parser.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-content.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-filter.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-flate.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-ccitt.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-cff.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-dct.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-image.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-render.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-color.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-function.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-type1.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-security.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-truetype.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-writer.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-text.c"
+  "${NANOPDF_DIR}/npdf/internal/npdf-document.c"
+  "${NANOPDF_DIR}/ncrypto/src/nc_aes.c"
+  "${NANOPDF_DIR}/ncrypto/src/nc_hash.c"
+  "${NANOPDF_DIR}/src/third_party/miniz.c"
+)
+
+add_library(nanopdf-c STATIC ${NANOPDF_C11_SOURCES})
+target_include_directories(nanopdf-c
+  PUBLIC "${NANOPDF_DIR}/npdf"
+  PRIVATE
+    "${NANOPDF_DIR}/npdf/internal"
+    "${NANOPDF_DIR}/ncrypto/include"
+    "${NANOPDF_DIR}/src/third_party"
+)
+target_compile_features(nanopdf-c PUBLIC c_std_11)
+target_compile_options(nanopdf-c PRIVATE -Os -ffunction-sections -fdata-sections)
+target_link_libraries(nanopdf-c PUBLIC m)
+
 add_executable(cg50_pdf_reader
   src/main.c
   src/storage/file_browser.c
-  src/pdf/pdf_document.c
   src/pdf/pdf_reader.c
-  "${TSPDF_DIR}/tspdf.c"
 )
-target_include_directories(cg50_pdf_reader PRIVATE "${TSPDF_DIR}")
+target_include_directories(cg50_pdf_reader PRIVATE
+  "${NANOPDF_DIR}/npdf"
+  "${NANOPDF_DIR}/npdf/internal"
+  "${NANOPDF_DIR}/src/third_party"
+)
 target_compile_features(cg50_pdf_reader PRIVATE c_std_11)
-target_compile_options(cg50_pdf_reader PRIVATE -Wall -Wextra -Os -g -flto)
-target_link_libraries(cg50_pdf_reader Gint::Gint m)
+target_compile_options(cg50_pdf_reader PRIVATE -Wall -Wextra -Os -g -flto -ffunction-sections -fdata-sections)
+target_link_libraries(cg50_pdf_reader PRIVATE nanopdf-c Gint::Gint m)
 generate_g3a(TARGET cg50_pdf_reader OUTPUT "CG50PDF.g3a" NAME "PDF Reader" ICONS assets-cg/icon-uns.png assets-cg/icon-sel.png)
