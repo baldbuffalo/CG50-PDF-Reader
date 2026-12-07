@@ -72,14 +72,14 @@ static void sort_files(char files_out[FB_MAX_FILES][FB_PATH_MAX], int count)
     for(int i = 1; i < count; i++)
     {
         char value[FB_PATH_MAX];
-        memcpy(value, files_out[i], sizeof value);
+        strcpy(value, files_out[i]);
         int j = i;
         while(j > 0 && strcmp(files_out[j - 1], value) > 0)
         {
-            memcpy(files_out[j], files_out[j - 1], sizeof value);
+            strcpy(files_out[j], files_out[j - 1]);
             j--;
         }
-        memcpy(files_out[j], value, sizeof value);
+        strcpy(files_out[j], value);
     }
 }
 
