@@ -93,7 +93,7 @@ static void list_screen(void)
             }
         }
         if(count == FB_MAX_FILES)
-            dtext(8, 190, C_RED, "List limit reached; showing first 96 files.");
+            dtext(8, 190, C_RED, "Showing first 128 matches.");
     }
 
     footer("UP/DOWN  Select", "EXE  Open");
