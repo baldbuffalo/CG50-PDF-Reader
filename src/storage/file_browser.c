@@ -3,95 +3,117 @@
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+
+#define FB_MAX_DEPTH 12
 
 static int has_pdf_extension(const char *name)
 {
     size_t length = strlen(name);
     if(length < 4) return 0;
 
-    const char *extension = name + length - 4;
-    return extension[0] == '.'
-        && (extension[1] == 'p' || extension[1] == 'P')
-        && (extension[2] == 'd' || extension[2] == 'D')
-        && (extension[3] == 'f' || extension[3] == 'F');
+    const char *ext = name + length - 4;
+    return ext[0] == '.'
+        && (ext[1] == 'p' || ext[1] == 'P')
+        && (ext[2] == 'd' || ext[2] == 'D')
+        && (ext[3] == 'f' || ext[3] == 'F');
 }
 
-static int scan_directory(const char *root,
-    char files_out[FB_MAX_FILES][FB_NAME_MAX])
+static void add_file(const char *path,
+    char files_out[FB_MAX_FILES][FB_PATH_MAX], int *count)
 {
-    DIR *directory = opendir(root);
-    if(!directory) return -1;
+    if(*count >= FB_MAX_FILES) return;
 
-    int count = 0;
+    size_t length = strlen(path);
+    if(length == 0 || length >= FB_PATH_MAX) return;
+
+    memcpy(files_out[*count], path, length + 1);
+    (*count)++;
+}
+
+static void scan_directory(const char *path, int depth,
+    char files_out[FB_MAX_FILES][FB_PATH_MAX], int *count)
+{
+    if(depth > FB_MAX_DEPTH || *count >= FB_MAX_FILES) return;
+
+    DIR *dir = opendir(path);
+    if(!dir) return;
+
     struct dirent *entry;
-
-    while(count < FB_MAX_FILES && (entry = readdir(directory)) != NULL)
+    while(*count < FB_MAX_FILES && (entry = readdir(dir)) != NULL)
     {
         const char *name = entry->d_name;
-        size_t length = strlen(name);
-
-        if(length == 0 || length >= FB_NAME_MAX || !has_pdf_extension(name))
+        if(!name[0] || strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
             continue;
 
-        memcpy(files_out[count], name, length + 1);
-        count++;
+        char child[FB_PATH_MAX];
+        int n = snprintf(child, sizeof child, "%s%s%s", path,
+            strcmp(path, "/") == 0 ? "" : "/", name);
+        if(n < 0 || (size_t)n >= sizeof child) continue;
+
+        struct stat st;
+        if(stat(child, &st) != 0) continue;
+
+        if(S_ISDIR(st.st_mode))
+        {
+            scan_directory(child, depth + 1, files_out, count);
+        }
+        else if(S_ISREG(st.st_mode) && has_pdf_extension(name))
+        {
+            add_file(child, files_out, count);
+        }
     }
 
-    closedir(directory);
+    closedir(dir);
+}
+
+static void sort_files(char files_out[FB_MAX_FILES][FB_PATH_MAX], int count)
+{
+    for(int i = 1; i < count; i++)
+    {
+        char value[FB_PATH_MAX];
+        memcpy(value, files_out[i], sizeof value);
+        int j = i;
+        while(j > 0 && strcmp(files_out[j - 1], value) > 0)
+        {
+            memcpy(files_out[j], files_out[j - 1], sizeof value);
+            j--;
+        }
+        memcpy(files_out[j], value, sizeof value);
+    }
+}
+
+int file_browser_scan_root(const char *root,
+    char files_out[FB_MAX_FILES][FB_PATH_MAX])
+{
+    if(!root || !files_out) return -1;
+
+    DIR *probe = opendir(root);
+    if(!probe) return -1;
+    closedir(probe);
+
+    int count = 0;
+    scan_directory(root, 0, files_out, &count);
+    sort_files(files_out, count);
     return count;
 }
 
 int file_browser_scan(char root_out[FB_PATH_MAX],
-    char files_out[FB_MAX_FILES][FB_NAME_MAX])
+    char files_out[FB_MAX_FILES][FB_PATH_MAX])
 {
-    static const char *const roots[] = {
-        "/storage",
-        "/fls0",
-        "/",
-    };
-
-    int opened_any = 0;
+    static const char *const roots[] = { "/storage", "/fls0", "/" };
+    if(!root_out || !files_out) return -1;
     root_out[0] = '\0';
 
     for(size_t i = 0; i < sizeof roots / sizeof roots[0]; i++)
     {
-        int count = scan_directory(roots[i], files_out);
+        int count = file_browser_scan_root(roots[i], files_out);
         if(count < 0) continue;
 
-        if(!opened_any)
-        {
-            strncpy(root_out, roots[i], FB_PATH_MAX - 1);
-            root_out[FB_PATH_MAX - 1] = '\0';
-            opened_any = 1;
-        }
-
-        if(count > 0)
-        {
-            strncpy(root_out, roots[i], FB_PATH_MAX - 1);
-            root_out[FB_PATH_MAX - 1] = '\0';
-            return count;
-        }
+        strncpy(root_out, roots[i], FB_PATH_MAX - 1);
+        root_out[FB_PATH_MAX - 1] = '\0';
+        return count;
     }
 
-    return opened_any ? 0 : -1;
-}
-
-int file_browser_make_path(char *out, size_t out_size,
-    const char *root, const char *file_name)
-{
-    if(!out || out_size == 0 || !root || !file_name) return -1;
-
-    int written;
-    if(strcmp(root, "/") == 0)
-        written = snprintf(out, out_size, "/%s", file_name);
-    else
-        written = snprintf(out, out_size, "%s/%s", root, file_name);
-
-    if(written < 0 || (size_t)written >= out_size)
-    {
-        out[0] = '\0';
-        return -1;
-    }
-
-    return 0;
+    return -1;
 }
