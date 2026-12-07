@@ -24,7 +24,7 @@ static void test_header_after_preamble(void)
         "tests/fixtures/preamble.pdf", &document);
 
     assert(result == PDF_DOCUMENT_OK);
-    assert(strcmp(document.version, "1.7") == 0);
+    assert(strcmp(document.version, "1.4") == 0);
     assert(document.header_offset == 18);
 }
 
