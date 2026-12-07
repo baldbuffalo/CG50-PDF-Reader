@@ -20,7 +20,7 @@ static void header(const char *s) {
     dline(0,28,DWIDTH-1,28,C_BLUE);
 }
 static void footer(const char *a,const char *b) {
-    dline(0,199,DWIDTH-1,199,C_LIGHT); dtext(8,207,C_BLACK,a);
+    dline(0,199,DWIDTH-1,199,C_WHITE); dtext(8,207,C_BLACK,a);
     dtext(260,207,C_BLACK,b);
 }
 static void home(void) {
@@ -93,8 +93,12 @@ static int open_selected(size_t page) {
     return pdf_reader_open(&pdf,path,page);
 }
 static int digit(int k) {
-    if(k>=KEY_0 && k<=KEY_9) return k-KEY_0;
-    return -1;
+    switch(k) {
+    case KEY_0:return 0; case KEY_1:return 1; case KEY_2:return 2;
+    case KEY_3:return 3; case KEY_4:return 4; case KEY_5:return 5;
+    case KEY_6:return 6; case KEY_7:return 7; case KEY_8:return 8;
+    case KEY_9:return 9; default:return -1;
+    }
 }
 int main(void) {
     screen_t screen=HOME; memset(&pdf,0,sizeof pdf); home();
