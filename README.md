@@ -12,6 +12,7 @@ Implemented in the starter app:
 - fx-CG50 .g3a add-in project using fxSDK and gint.
 - On-calculator browser for PDF files in the calculator's storage root.
 - PDF signature and version validation, plus file-size reporting.
+- Host-side tests for the PDF validator and storage-path helper.
 
 Not implemented yet:
 - PDF object and cross-reference parsing.
@@ -37,6 +38,12 @@ From the repository root, in an environment where fxSDK and gint are installed:
     fxsdk build-cg
 
 The add-in is generated as CG50PDF.g3a in the build output directory.
+
+## Host-side tests
+
+The PDF header validator and storage-path helper have small host tests that do not need the fxSDK:
+
+    sh tests/run-host-tests.sh
 
 ## Install on the calculator
 
@@ -70,6 +77,8 @@ The PDF engine will be designed around bounded memory use: it should read and pr
 - src/storage/ — calculator storage discovery and PDF listing.
 - src/pdf/ — PDF document validation and, in future milestones, parsing/rendering.
 - assets-cg/ — fx-CG50 main-menu icons.
+- docs/ARCHITECTURE.md — technical design notes.
+- tests/ — host-side tests and PDF fixtures.
 
 ## References
 
