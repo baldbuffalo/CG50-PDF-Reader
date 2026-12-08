@@ -5,6 +5,27 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(CG50PDF_USE_GINT_HEAP)
+#include <gint/kmalloc.h>
+static uint8_t *pdf_file_alloc(size_t size)
+{
+    return (uint8_t *)kmalloc(size, "pdf-extra-ram");
+}
+static void pdf_file_free(void *ptr)
+{
+    kfree(ptr);
+}
+#else
+static uint8_t *pdf_file_alloc(size_t size)
+{
+    return (uint8_t *)malloc(size);
+}
+static void pdf_file_free(void *ptr)
+{
+    free(ptr);
+}
+#endif
+
 static int read_file(pdf_reader_t *reader, const char *path)
 {
     FILE *file = fopen(path, "rb");
@@ -28,7 +49,9 @@ static int read_file(pdf_reader_t *reader, const char *path)
         return PDF_READER_OPEN_FAILED;
     }
 
-    reader->file_data = (uint8_t *)malloc((size_t)length);
+    /* Keep the complete source file in the dedicated, hardware-verified
+       DRAM arena. The parser's smaller allocations remain in normal heaps. */
+    reader->file_data = pdf_file_alloc((size_t)length);
     if(!reader->file_data)
     {
         fclose(file);
@@ -38,7 +61,7 @@ static int read_file(pdf_reader_t *reader, const char *path)
     if(fread(reader->file_data, 1, (size_t)length, file) != (size_t)length)
     {
         fclose(file);
-        free(reader->file_data);
+        pdf_file_pdf_file_free(reader->file_data);
         reader->file_data = NULL;
         return PDF_READER_OPEN_FAILED;
     }
@@ -47,8 +70,7 @@ static int read_file(pdf_reader_t *reader, const char *path)
     reader->file_size = (size_t)length;
     return PDF_READER_OK;
 }
-
-static int get_page_box(const npdf_value *page, double box[4])
+(const npdf_value *page, double box[4])
 {
     const npdf_value *value = npdf_value_dict_get_const(page, "CropBox");
     if(!value) value = npdf_value_dict_get_const(page, "MediaBox");
