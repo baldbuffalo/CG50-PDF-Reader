@@ -3,6 +3,7 @@
 #include <gint/keyboard.h>
 #include <gint/kmalloc.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
