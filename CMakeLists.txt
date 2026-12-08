@@ -60,6 +60,15 @@ execute_process(
 if(NOT PDF_OPEN_DEBUG_PATCH_RESULT EQUAL 0)
   message(FATAL_ERROR "Could not apply NanoPDF open-stage diagnostics.")
 endif()
+
+execute_process(
+  COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/patch-nanopdf-xref-debug.py" "${NANOPDF_DIR}"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  RESULT_VARIABLE PDF_XREF_DEBUG_PATCH_RESULT
+)
+if(NOT PDF_XREF_DEBUG_PATCH_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not apply classic-xref diagnostics.")
+endif()
 message(STATUS "NanoPDF calculator crash-stage diagnostics enabled.")
 
 set(NANOPDF_C11_SOURCES
