@@ -751,4 +751,113 @@ dc = dc.replace(
     "  npdf_doc_parser_init(&p, doc);")
 doc.write_text(dc, encoding="utf-8")
 
+
+# The document header is read through the source callback too. Keep the source
+# handle owned by the caller and leave it open until npdf_document_close.
+doc = INTERNAL / "npdf-document.c"
+dc = doc.read_text(encoding="utf-8")
+start = dc.index("static int npdf_open_parse_header(")
+end = dc.index("\nvoid npdf_document_close(", start)
+new_open = r"""static int npdf_open_parse_header(npdf_document *doc) {
+  uint8_t header[8];
+  if (doc->data_size < sizeof(header) ||
+      !npdf_doc_read_at(doc, 0, header, sizeof(header))) {
+    npdf_set_error(doc, NPDF_ERROR_MALFORMED, "data too small");
+    return 0;
+  }
+  size_t pdf_offset = 0;
+  if (!(header[0] == '%' && header[1] == 'P' && header[2] == 'D' &&
+        header[3] == 'F' && header[4] == '-' && header[6] == '.')) {
+    size_t scan_limit = doc->data_size < 4096 ? doc->data_size : 4096;
+    int found = 0;
+    for (size_t i = 1; i + 7 < scan_limit; ++i) {
+      uint8_t candidate[7];
+      if (!npdf_doc_read_at(doc, i, candidate, sizeof(candidate))) break;
+      if (candidate[0] == '%' && candidate[1] == 'P' &&
+          candidate[2] == 'D' && candidate[3] == 'F' &&
+          candidate[4] == '-' && candidate[6] == '.') {
+        pdf_offset = i;
+        found = 1;
+        break;
+      }
+    }
+    if (!found) {
+      npdf_set_error(doc, NPDF_ERROR_MALFORMED, "PDF header not found");
+      return 0;
+    }
+  }
+  if (doc->data) doc->data += pdf_offset;
+  else doc->source_base += pdf_offset;
+  doc->data_size -= pdf_offset;
+  if (!npdf_doc_read_at(doc, 0, header, sizeof(header))) return 0;
+  doc->version_major = (int)(header[5] - '0');
+  doc->version_minor = (int)(header[7] - '0');
+  return 1;
+}
+
+static npdf_document *npdf_document_create(void) {
+  npdf_document *doc = (npdf_document *)calloc(1, sizeof(npdf_document));
+  if (!doc) return NULL;
+  doc->last_error_kind = NPDF_ERROR_NONE;
+  doc->flate_context = npdf_flate_context_create();
+  doc->osc_capacity = NPDF_OBJECT_STREAM_CACHE_CAPACITY;
+  npdf_imap_init(&doc->object_offsets);
+  npdf_imap_init(&doc->object_stream_entries);
+  npdf_imap_init(&doc->object_cache);
+  npdf_imap_init(&doc->object_stream_cache);
+  npdf_value_init(&doc->trailer);
+  doc->osc_data = (uint8_t **)calloc(doc->osc_capacity, sizeof(uint8_t *));
+  doc->osc_size = (size_t *)calloc(doc->osc_capacity, sizeof(size_t));
+  doc->osc_stream_num = (uint32_t *)calloc(doc->osc_capacity, sizeof(uint32_t));
+  doc->osc_order = (size_t *)calloc(doc->osc_capacity, sizeof(size_t));
+  if (!doc->osc_data || !doc->osc_size || !doc->osc_stream_num ||
+      !doc->osc_order) {
+    npdf_document_close(doc);
+    return NULL;
+  }
+  return doc;
+}
+
+static int npdf_document_finish_open(npdf_document *doc,
+                                     npdf_document **out) {
+  if (!npdf_open_parse_header(doc) ||
+      !npdf_build_object_offset_cache(doc)) {
+    npdf_document_close(doc);
+    return 0;
+  }
+  doc->xref_built = 1;
+  npdf_security_init(&doc->security, doc);
+  *out = doc;
+  return 1;
+}
+
+int npdf_document_open(const uint8_t *data, size_t size, npdf_document **out) {
+  if (!out || !data) return 0;
+  *out = NULL;
+  npdf_document *doc = npdf_document_create();
+  if (!doc) return 0;
+  doc->data = data;
+  doc->data_size = size;
+  return npdf_document_finish_open(doc, out);
+}
+
+int npdf_document_open_source(npdf_document_read_at_fn read_at, void *context,
+                              size_t size, npdf_document **out) {
+  if (!out || !read_at || size == 0) return 0;
+  *out = NULL;
+  npdf_document *doc = npdf_document_create();
+  if (!doc) return 0;
+  doc->source_read_at = read_at;
+  doc->source_context = context;
+  doc->source_base = 0;
+  doc->data_size = size;
+  return npdf_document_finish_open(doc, out);
+}"""
+dc = dc[:start] + new_open + dc[end:]
+# Replace the remaining direct parser initialization on the full source.
+dc = dc.replace(
+    "  npdf_parser p;\n  npdf_parser_init(&p, doc->data, doc->data_size);\n  p.borrow_stream_data = 1;\n  p.pos = body_offset;",
+    "  npdf_parser p;\n  npdf_doc_parser_init(&p, doc);\n  p.pos = body_offset;")
+doc.write_text(dc, encoding="utf-8")
+
 print("Applied source-aware NanoPDF parser and document primitives")
