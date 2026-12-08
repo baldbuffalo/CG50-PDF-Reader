@@ -14,7 +14,7 @@ doc = document.read_text(encoding="utf-8")
 marker = "/* CG50 xref map up-front reservation. */"
 
 if marker in imap:
-    if marker not in doc or "npdf_imap_reserve" not in header:
+    if "npdf_imap_reserve" not in doc or "npdf_imap_reserve" not in header:
         raise SystemExit("Partial xref reservation patch detected; refusing to continue.")
     print("NanoPDF xref map reservation already applied")
     raise SystemExit(0)
