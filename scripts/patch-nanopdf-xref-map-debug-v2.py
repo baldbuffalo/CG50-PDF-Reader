@@ -77,9 +77,9 @@ source = source[:start] + replacement + source[end:]
 
 anchor = "/* CG50 classic-xref indexing diagnostics. */"
 if anchor in source:
-    source = source.replace(anchor, anchor + "\\n" + marker, 1)
+    source = source.replace(anchor, anchor + "\n" + marker, 1)
 else:
-    source = marker + "\\n" + source
+    source = marker + "\n" + source
 
 document.write_text(source, encoding="utf-8")
 print("Installed classic xref map-operation diagnostics")
