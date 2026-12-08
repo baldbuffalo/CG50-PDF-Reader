@@ -8,6 +8,8 @@
 
 #define PDF_SOURCE_CACHE_SIZE 4096
 
+extern void pdf_reader_debug_checkpoint(const char *stage);
+
 /* Random-access reader for a PDF held in calculator storage. Only one 4 KiB
  * block is resident at a time; NanoPDF requests the offsets it needs. */
 static int pdf_source_read_at(void *context, size_t offset,
@@ -194,7 +196,9 @@ pdf_reader_result_t pdf_reader_open(pdf_reader_t *reader,
 {
     if(!reader || !path) return PDF_READER_OPEN_FAILED;
 
+    pdf_reader_debug_checkpoint("Closing previous PDF");
     pdf_reader_close(reader);
+    pdf_reader_debug_checkpoint("Opening PDF file");
     size_t path_length = strlen(path);
     if(path_length == 0 || path_length >= sizeof reader->path)
         return PDF_READER_OPEN_FAILED;
@@ -208,6 +212,7 @@ pdf_reader_result_t pdf_reader_open(pdf_reader_t *reader,
         return file_result;
     }
 
+    pdf_reader_debug_checkpoint("Parsing PDF structure");
     if(!npdf_document_open_source(pdf_source_read_at, reader,
             reader->file_size, &reader->document))
     {
@@ -215,6 +220,7 @@ pdf_reader_result_t pdf_reader_open(pdf_reader_t *reader,
         return PDF_READER_PARSE_FAILED;
     }
 
+    pdf_reader_debug_checkpoint("Counting PDF pages");
     reader->page_count = npdf_document_page_count(reader->document);
     if(reader->page_count == 0)
     {
@@ -230,13 +236,16 @@ pdf_reader_result_t pdf_reader_goto_page(pdf_reader_t *reader, size_t page)
     if(!reader || !reader->document) return PDF_READER_OPEN_FAILED;
     if(page >= reader->page_count) return PDF_READER_PAGE_RANGE;
 
+    pdf_reader_debug_checkpoint("Loading selected page");
     npdf_value_destroy(&reader->page);
     npdf_value_init(&reader->page);
 
+    pdf_reader_debug_checkpoint("Resolving page tree");
     if(!npdf_document_get_page(reader->document, (uint32_t)page,
             &reader->page))
         return PDF_READER_PAGE_FAILED;
 
+    pdf_reader_debug_checkpoint("Resolving inherited page data");
     if(!inherit_page_attributes(reader))
     {
         npdf_value_destroy(&reader->page);
@@ -244,6 +253,7 @@ pdf_reader_result_t pdf_reader_goto_page(pdf_reader_t *reader, size_t page)
         return PDF_READER_OUT_OF_MEMORY;
     }
 
+    pdf_reader_debug_checkpoint("Reading page dimensions");
     if(!get_page_box(&reader->page, reader->page_box))
     {
         npdf_value_destroy(&reader->page);
@@ -352,6 +362,7 @@ pdf_reader_result_t pdf_reader_render_view(pdf_reader_t *reader,
         return PDF_READER_OUT_OF_MEMORY;
     size_t required = required_width * required_height * 3u;
 
+    pdf_reader_debug_checkpoint("Allocating render buffer");
     if(required > reader->render_capacity)
     {
         uint8_t *replacement = (uint8_t *)realloc(reader->render_data, required);
@@ -375,6 +386,7 @@ pdf_reader_result_t pdf_reader_render_view(pdf_reader_t *reader,
     uint32_t output_width = 0;
     uint32_t output_height = 0;
     size_t output_size = 0;
+    pdf_reader_debug_checkpoint("Rasterizing PDF page");
     int rendered = npdf_page_render_into_ex(reader->document, &view_page,
         scale, NPDF_PIXEL_FORMAT_RGB, reader->render_data,
         reader->render_capacity, &output, &output_width, &output_height,
@@ -386,6 +398,7 @@ pdf_reader_result_t pdf_reader_render_view(pdf_reader_t *reader,
         || output_size != (size_t)output_width * output_height * 3u)
         return PDF_READER_RENDER_FAILED;
 
+    pdf_reader_debug_checkpoint("Converting page to display format");
     size_t stride = ((size_t)output_width * 2u + 3u) & ~(size_t)3u;
     if(stride > (size_t)INT32_MAX
         || output_height > SIZE_MAX / stride)
