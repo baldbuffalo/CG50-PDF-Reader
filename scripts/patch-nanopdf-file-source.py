@@ -381,4 +381,374 @@ dc = dc[:start] + r"""static int npdf_find_indirect_object_body_offset(const npd
 }""" + dc[end:]
 doc.write_text(dc, encoding="utf-8")
 
+
+# Replace the whole xref builder with position-based reads. This still builds
+# the small object-offset index, but never materializes the PDF source itself.
+doc = INTERNAL / "npdf-document.c"
+dc = doc.read_text(encoding="utf-8")
+start = dc.index("static int npdf_build_object_offset_cache(")
+end = dc.index("\n/* ------------------------------------------------------------------ */\n/* object cache", start)
+new_function = r"""static int npdf_build_object_offset_cache(npdf_document *doc) {
+  const size_t data_size = doc->data_size;
+  const char keyword[] = "startxref";
+  const size_t keyword_len = sizeof(keyword) - 1;
+  if (data_size == 0) {
+    npdf_set_error(doc, NPDF_ERROR_MALFORMED, "no data for xref offset cache");
+    return 0;
+  }
+  if (data_size < keyword_len) {
+    npdf_set_error(doc, NPDF_ERROR_MALFORMED, "PDF data too small for xref");
+    return 0;
+  }
+
+  size_t startxref_pos = SIZE_MAX;
+  for (size_t pos = data_size - keyword_len;; --pos) {
+    if (npdf_doc_match(doc, pos, keyword, keyword_len)) {
+      startxref_pos = pos;
+      break;
+    }
+    if (pos == 0) break;
+  }
+  if (startxref_pos == SIZE_MAX) {
+    npdf_set_error(doc, NPDF_ERROR_MALFORMED, "startxref keyword not found");
+    return 0;
+  }
+
+  size_t cursor = npdf_doc_skip_ws(doc, startxref_pos + keyword_len, data_size);
+  uint64_t initial_xref = 0;
+  if (!npdf_doc_parse_digits(doc, &cursor, data_size, &initial_xref) ||
+      initial_xref >= data_size) {
+    npdf_set_error(doc, NPDF_ERROR_MALFORMED, "startxref offset beyond file size");
+    return 0;
+  }
+
+  /* Recover the xref-stream object for a linearized/truncated file whose
+   * trailing startxref value is zero. */
+  if (initial_xref == 0) {
+    size_t scan_limit = data_size < 65536 ? data_size : 65536;
+    int is_linearized = 0;
+    for (size_t i = 0; i + 12 < scan_limit; ++i) {
+      if (npdf_doc_match(doc, i, "/Linearized", 11)) {
+        is_linearized = 1;
+        break;
+      }
+    }
+    if (is_linearized) {
+      for (size_t i = 0; i + 10 < scan_limit; ++i) {
+        if (!npdf_doc_match(doc, i, "/Type", 5)) continue;
+        size_t j = npdf_doc_skip_ws(doc, i + 5, scan_limit);
+        if (!npdf_doc_match(doc, j, "/XRef", 5)) continue;
+        for (size_t k = i; k > 0; --k) {
+          if (!npdf_doc_match(doc, k, "obj", 3)) continue;
+          size_t obj_start = k;
+          uint8_t c;
+          while (obj_start > 0 &&
+                 npdf_doc_byte(doc, obj_start - 1, &c) && npdf_is_ws(c))
+            --obj_start;
+          while (obj_start > 0 &&
+                 npdf_doc_byte(doc, obj_start - 1, &c) &&
+                 c >= '0' && c <= '9') --obj_start;
+          while (obj_start > 0 &&
+                 npdf_doc_byte(doc, obj_start - 1, &c) && npdf_is_ws(c))
+            --obj_start;
+          while (obj_start > 0 &&
+                 npdf_doc_byte(doc, obj_start - 1, &c) &&
+                 c >= '0' && c <= '9') --obj_start;
+          initial_xref = obj_start;
+          break;
+        }
+        break;
+      }
+    }
+  }
+
+  npdf_q64 worklist;
+  npdf_q64_init(&worklist);
+  npdf_imap visited_offsets;
+  npdf_imap_init(&visited_offsets);
+  if (!npdf_q64_push(&worklist, initial_xref)) {
+    npdf_q64_destroy(&worklist);
+    npdf_imap_destroy(&visited_offsets);
+    return 0;
+  }
+
+  int any_entries = 0;
+  while (!npdf_q64_empty(&worklist)) {
+    uint64_t current_offset = npdf_q64_pop(&worklist);
+    if (current_offset >= data_size) continue;
+    if (npdf_imap_contains(&visited_offsets, current_offset)) continue;
+    npdf_imap_set(&visited_offsets, current_offset, 1, 0);
+
+    if (current_offset + 4 <= data_size &&
+        npdf_doc_match(doc, (size_t)current_offset, "xref", 4)) {
+      size_t p = (size_t)current_offset + 4;
+      p = npdf_doc_skip_ws(doc, p, data_size);
+      while (p < data_size) {
+        uint8_t c;
+        if (!npdf_doc_byte(doc, p, &c)) break;
+        if (c == '%') {
+          while (p < data_size && npdf_doc_byte(doc, p, &c) &&
+                 c != '\n' && c != '\r') ++p;
+          p = npdf_doc_skip_ws(doc, p, data_size);
+          continue;
+        }
+        if (p + 7 <= data_size && npdf_doc_match(doc, p, "trailer", 7)) {
+          p += 7;
+          p = npdf_doc_skip_ws(doc, p, data_size);
+          npdf_parser pp;
+          npdf_doc_parser_init(&pp, doc);
+          pp.pos = p;
+          uint8_t ch1, ch2;
+          if (!npdf_parser_read(&pp, &ch1) ||
+              !npdf_parser_read(&pp, &ch2) || ch1 != '<' || ch2 != '<') {
+            npdf_q64_destroy(&worklist);
+            npdf_imap_destroy(&visited_offsets);
+            return 0;
+          }
+          npdf_value trailer_val;
+          npdf_value_init(&trailer_val);
+          npdf_value_set_dict(&trailer_val);
+          if (!npdf_parse_dictionary(&pp, &trailer_val)) {
+            npdf_value_destroy(&trailer_val);
+            npdf_q64_destroy(&worklist);
+            npdf_imap_destroy(&visited_offsets);
+            return 0;
+          }
+          npdf_handle_trailer_offsets(doc, &trailer_val, &worklist);
+          npdf_value_destroy(&trailer_val);
+          break;
+        }
+
+        uint64_t first_obj = 0, count = 0;
+        if (!npdf_doc_parse_uint_ws(doc, &p, data_size, &first_obj)) break;
+        if (!npdf_doc_parse_uint_ws(doc, &p, data_size, &count) ||
+            count > 10000000ULL) {
+          npdf_q64_destroy(&worklist);
+          npdf_imap_destroy(&visited_offsets);
+          return 0;
+        }
+        p = npdf_doc_skip_ws(doc, p, data_size);
+
+        for (uint64_t i = 0; i < count; ++i) {
+          uint64_t entry_offset = 0, entry_gen = 0;
+          if (p >= data_size ||
+              !npdf_doc_parse_digits(doc, &p, data_size, &entry_offset) ||
+              entry_offset >= data_size ||
+              p >= data_size || !npdf_doc_byte(doc, p, &c) || c != ' ') {
+            npdf_q64_destroy(&worklist);
+            npdf_imap_destroy(&visited_offsets);
+            return 0;
+          }
+          ++p;
+          if (!npdf_doc_parse_digits(doc, &p, data_size, &entry_gen) ||
+              p >= data_size || !npdf_doc_byte(doc, p, &c) || c != ' ') {
+            npdf_q64_destroy(&worklist);
+            npdf_imap_destroy(&visited_offsets);
+            return 0;
+          }
+          ++p;
+          if (p >= data_size || !npdf_doc_byte(doc, p, &c)) {
+            npdf_q64_destroy(&worklist);
+            npdf_imap_destroy(&visited_offsets);
+            return 0;
+          }
+          char entry_type = (char)c;
+          ++p;
+          while (p < data_size && npdf_doc_byte(doc, p, &c) &&
+                 (c == ' ' || c == '\t')) ++p;
+          if (p < data_size && npdf_doc_byte(doc, p, &c) && c == '\r') ++p;
+          if (p < data_size && npdf_doc_byte(doc, p, &c) && c == '\n') ++p;
+          if (entry_type == 'n') {
+            npdf_store_entry(doc, (uint32_t)(first_obj + i),
+                             (uint16_t)entry_gen, entry_offset);
+            any_entries = 1;
+          }
+        }
+        p = npdf_doc_skip_ws(doc, p, data_size);
+      }
+    } else {
+      npdf_parser pp;
+      npdf_doc_parser_init(&pp, doc);
+      pp.pos = (size_t)current_offset;
+      npdf_value xref_obj;
+      npdf_value_init(&xref_obj);
+      if (!npdf_parse_indirect_object(&pp, &xref_obj)) {
+        npdf_value_destroy(&xref_obj);
+        continue;
+      }
+      if (xref_obj.kind != NPDF_VALUE_STREAM) {
+        npdf_value_destroy(&xref_obj);
+        continue;
+      }
+
+      npdf_value *dict = npdf_value_stream_dict(&xref_obj);
+      const npdf_value *type_v = npdf_value_dict_get_const(dict, "Type");
+      if (type_v && (type_v->kind != NPDF_VALUE_NAME ||
+                     strcmp(npdf_value_name(type_v), "XRef") != 0)) {
+        npdf_value_destroy(&xref_obj);
+        continue;
+      }
+      const npdf_value *w_v = npdf_value_dict_get_const(dict, "W");
+      const npdf_value *size_v = npdf_value_dict_get_const(dict, "Size");
+      if (!w_v || w_v->kind != NPDF_VALUE_ARRAY ||
+          npdf_value_array_length(w_v) != 3 ||
+          !size_v || size_v->kind != NPDF_VALUE_NUMBER) {
+        npdf_value_destroy(&xref_obj);
+        continue;
+      }
+      int w[3] = {0, 0, 0}, w_ok = 1;
+      for (size_t i = 0; i < 3; ++i) {
+        const npdf_value *item = npdf_value_array_get((npdf_value *)w_v, i);
+        if (!item || item->kind != NPDF_VALUE_NUMBER) {
+          w_ok = 0;
+          break;
+        }
+        int width = (int)npdf_value_as_integer(item);
+        if (width < 0 || width > 8) {
+          w_ok = 0;
+          break;
+        }
+        w[i] = width;
+      }
+      if (!w_ok) {
+        npdf_value_destroy(&xref_obj);
+        continue;
+      }
+
+      uint64_t doc_size = (uint64_t)npdf_value_as_integer(size_v);
+      uint64_t index_pairs[256];
+      size_t index_count = 0;
+      const npdf_value *index_v = npdf_value_dict_get_const(dict, "Index");
+      if (index_v && index_v->kind == NPDF_VALUE_ARRAY) {
+        size_t arr_len = npdf_value_array_length(index_v);
+        if (arr_len % 2 != 0 || arr_len > 256) {
+          npdf_value_destroy(&xref_obj);
+          continue;
+        }
+        for (size_t i = 0; i < arr_len; ++i) {
+          const npdf_value *item = npdf_value_array_get((npdf_value *)index_v, i);
+          if (!item || item->kind != NPDF_VALUE_NUMBER) {
+            index_count = 0;
+            break;
+          }
+          index_pairs[index_count++] = (uint64_t)npdf_value_as_integer(item);
+        }
+      } else {
+        index_pairs[0] = 0;
+        index_pairs[1] = doc_size;
+        index_count = 2;
+      }
+
+      npdf_decoded_stream decoded =
+          npdf_document_decode_stream(doc, &xref_obj, 0, 0);
+      if (!decoded.success) {
+        npdf_decoded_stream_destroy(&decoded);
+        npdf_value_destroy(&xref_obj);
+        continue;
+      }
+      size_t pos = 0;
+      const uint8_t *bytes = decoded.data;
+      size_t bytes_len = decoded.size;
+      for (size_t i = 0; i + 1 < index_count; i += 2) {
+        uint64_t obj = index_pairs[i], count = index_pairs[i + 1];
+        if (count > doc_size) continue;
+        for (uint64_t j = 0; j < count; ++j, ++obj) {
+          if (pos > bytes_len) break;
+          uint64_t type_field = 1, field2 = 0, field3 = 0;
+          if (w[0]) {
+            if (pos + (size_t)w[0] > bytes_len) break;
+            type_field = 0;
+            for (int b = 0; b < w[0]; ++b)
+              type_field = (type_field << 8) | bytes[pos++];
+          }
+          if (w[1]) {
+            if (pos + (size_t)w[1] > bytes_len) break;
+            for (int b = 0; b < w[1]; ++b)
+              field2 = (field2 << 8) | bytes[pos++];
+          }
+          if (w[2]) {
+            if (pos + (size_t)w[2] > bytes_len) break;
+            for (int b = 0; b < w[2]; ++b)
+              field3 = (field3 << 8) | bytes[pos++];
+          }
+          if (type_field == 1) {
+            npdf_store_entry(doc, (uint32_t)obj, (uint16_t)field3, field2);
+            any_entries = 1;
+          } else if (type_field == 2) {
+            uint64_t key = (uint64_t)obj << 32;
+            npdf_imap_set(&doc->object_stream_entries, key,
+                          (uint32_t)field2, (uint32_t)field3);
+            any_entries = 1;
+          }
+        }
+      }
+      npdf_decoded_stream_destroy(&decoded);
+      npdf_handle_trailer_offsets(doc, dict, &worklist);
+      npdf_value_destroy(&xref_obj);
+    }
+  }
+
+  npdf_q64_destroy(&worklist);
+  npdf_imap_destroy(&visited_offsets);
+
+  if (!any_entries && npdf_imap_count(&doc->object_offsets) == 0 &&
+      npdf_imap_count(&doc->object_stream_entries) == 0) {
+    const char trailer_kw[] = "trailer";
+    const size_t trailer_len = sizeof(trailer_kw) - 1;
+    if (data_size >= trailer_len) {
+      for (size_t pos = data_size - trailer_len;; --pos) {
+        if (npdf_doc_match(doc, pos, trailer_kw, trailer_len)) {
+          size_t dict_offset = npdf_doc_skip_ws(doc, pos + trailer_len, data_size);
+          npdf_parser pp;
+          npdf_doc_parser_init(&pp, doc);
+          pp.pos = dict_offset;
+          uint8_t ch1, ch2;
+          if (npdf_parser_read(&pp, &ch1) && npdf_parser_read(&pp, &ch2) &&
+              ch1 == '<' && ch2 == '<') {
+            npdf_value trailer_val;
+            npdf_value_init(&trailer_val);
+            npdf_value_set_dict(&trailer_val);
+            if (npdf_parse_dictionary(&pp, &trailer_val))
+              npdf_update_trailer(doc, &trailer_val);
+            npdf_value_destroy(&trailer_val);
+          }
+          break;
+        }
+        if (pos == 0) break;
+      }
+    }
+  }
+
+  if (doc->root == 0 && npdf_imap_count(&doc->object_offsets) > 0) {
+    size_t slot = 0;
+    if (npdf_imap_first(&doc->object_offsets, &slot)) {
+      size_t guard = 0;
+      do {
+        const npdf_imap_entry *e = npdf_imap_entry_at(&doc->object_offsets, slot);
+        uint32_t obj_num = (uint32_t)(e->key >> 32);
+        size_t body_offset = (size_t)e->v0;
+        if (body_offset < data_size) {
+          size_t remaining = data_size - body_offset;
+          size_t sample_len = remaining < 256 ? remaining : 256;
+          for (size_t i = 0; i + 14 <= sample_len; ++i) {
+            if (npdf_doc_match(doc, body_offset + i, "/Type /Catalog", 14)) {
+              doc->root = obj_num;
+              break;
+            }
+          }
+        }
+        if (doc->root != 0 || ++guard > npdf_imap_count(&doc->object_offsets))
+          break;
+      } while (npdf_imap_next(&doc->object_offsets, &slot));
+    }
+  }
+  return 1;
+}"""
+dc = dc[:start] + new_function + dc[end:]
+# Fix any parser entry points that still assumed the complete in-memory buffer.
+dc = dc.replace(
+    "  npdf_parser_init(&p, doc->data, doc->data_size);\n  p.borrow_stream_data = 1;",
+    "  npdf_doc_parser_init(&p, doc);")
+doc.write_text(dc, encoding="utf-8")
+
 print("Applied source-aware NanoPDF parser and document primitives")
