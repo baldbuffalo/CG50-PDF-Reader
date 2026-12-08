@@ -387,7 +387,7 @@ doc.write_text(dc, encoding="utf-8")
 doc = INTERNAL / "npdf-document.c"
 dc = doc.read_text(encoding="utf-8")
 start = dc.index("static int npdf_build_object_offset_cache(")
-end = dc.index("\n/* ------------------------------------------------------------------ */\n/* object cache", start)
+end = dc.index("\n/* ------------------------------------------------------------------ */\n/* decode params extraction", start)
 new_function = r"""static int npdf_build_object_offset_cache(npdf_document *doc) {
   const size_t data_size = doc->data_size;
   const char keyword[] = "startxref";
@@ -742,7 +742,22 @@ new_function = r"""static int npdf_build_object_offset_cache(npdf_document *doc)
       } while (npdf_imap_next(&doc->object_offsets, &slot));
     }
   }
-  return 1;
+  if (doc->size == 0) {
+    uint32_t max_obj = 0;
+    size_t slot = 0;
+    if (npdf_imap_first(&doc->object_offsets, &slot)) {
+      do {
+        const npdf_imap_entry *entry =
+            npdf_imap_entry_at(&doc->object_offsets, slot);
+        uint32_t obj_num = (uint32_t)(entry->key >> 32);
+        if (obj_num > max_obj) max_obj = obj_num;
+      } while (npdf_imap_next(&doc->object_offsets, &slot));
+    }
+    if (max_obj > 0) doc->size = max_obj + 1;
+  }
+  return any_entries &&
+         (npdf_imap_count(&doc->object_offsets) > 0 ||
+          npdf_imap_count(&doc->object_stream_entries) > 0);
 }"""
 dc = dc[:start] + new_function + dc[end:]
 # Fix any parser entry points that still assumed the complete in-memory buffer.
