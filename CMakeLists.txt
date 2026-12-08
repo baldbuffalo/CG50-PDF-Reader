@@ -6,7 +6,22 @@ find_package(Gint 2.9 REQUIRED)
 
 set(NANOPDF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.deps/nanopdf")
 if(NOT EXISTS "${NANOPDF_DIR}/npdf/npdf.h")
-  message(FATAL_ERROR "PDF renderer missing. Run sh scripts/bootstrap-pdf-engine.sh first.")
+  message(STATUS "PDF renderer not found; downloading the pinned NanoPDF source...")
+  execute_process(
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bootstrap-pdf-engine.sh"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    RESULT_VARIABLE PDF_ENGINE_BOOTSTRAP_RESULT
+  )
+  if(NOT PDF_ENGINE_BOOTSTRAP_RESULT EQUAL 0)
+    message(FATAL_ERROR
+      "Automatic PDF renderer setup failed (exit code ${PDF_ENGINE_BOOTSTRAP_RESULT}). "
+      "Check that Git and network access are available, then rerun CMake."
+    )
+  endif()
+endif()
+
+if(NOT EXISTS "${NANOPDF_DIR}/npdf/npdf.h")
+  message(FATAL_ERROR "PDF renderer setup completed but npdf/npdf.h is still missing.")
 endif()
 
 set(NANOPDF_C11_SOURCES
