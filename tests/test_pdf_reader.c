@@ -78,7 +78,7 @@ int main(void)
     assert(pdf_reader_goto_page(&reader, 1) == PDF_READER_PAGE_RANGE);
     pdf_reader_close(&reader);
     assert(reader.document == NULL);
-    assert(reader.file_data == NULL);
+    assert(reader.source_handle == NULL);
     assert(reader.render_data == NULL);
 
     assert(pdf_reader_open(&reader, "tests/fixtures/not-found.pdf", 0)
@@ -89,6 +89,10 @@ int main(void)
     assert(pdf_reader_open(&reader, "tests/.large-pdf.pdf", 0)
         == PDF_READER_OK);
     assert(reader.file_size > 2u * 1024u * 1024u);
+    assert(reader.source_handle != NULL);
+    assert(reader.source_cache_size > 0);
+    assert(reader.source_cache_size <= sizeof reader.source_cache);
+    assert(reader.source_cache_size < reader.file_size);
     assert(pdf_reader_render_view(&reader, 380, 160) == PDF_READER_OK);
     pdf_reader_close(&reader);
     assert(remove("tests/.large-pdf.pdf") == 0);
