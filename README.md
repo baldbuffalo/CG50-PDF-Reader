@@ -14,7 +14,7 @@ A native PDF page viewer for the Casio fx-CG50. Copy ordinary `.pdf` files to ca
 - Renders only the visible part of a page at a time to limit temporary framebuffer memory.
 - Leaves the original PDF file unchanged.
 
-The app searches `/storage`, `/fls0` and `/`, merging accessible results and removing duplicate paths when mounts overlap. Directory recursion is limited to 12 levels and the library stores up to 128 results. There is no hard-coded PDF file-size limit. The reader currently loads the complete source PDF into memory because the NanoPDF parser uses an in-memory document buffer; the practical maximum is therefore determined by available heap memory and the memory needed by the document's parser and renderer.
+The app searches `/storage`, `/fls0` and `/`, merging accessible results and removing duplicate paths when mounts overlap. Directory recursion is limited to 12 levels and the library stores up to 128 results. There is no hard-coded PDF file-size limit. The reader currently loads the complete source PDF into memory because the NanoPDF parser uses an in-memory document buffer. To make this practical on the fx-CG50, the app registers an additional 6.125 MiB DRAM arena with gint's allocator, using the calculator's otherwise-unused add-in DRAM region. This is in addition to the standard heap; actual usable space is still shared by the PDF source buffer, parser objects, decoded streams, and renderer.
 
 ## Display fidelity and PDF support
 
