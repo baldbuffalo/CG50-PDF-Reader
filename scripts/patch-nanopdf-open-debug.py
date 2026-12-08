@@ -23,7 +23,10 @@ replace_once(
     '#include "npdf-security.h"',
     '#include "npdf-security.h"\n\n'
     '/* CG50 open-stage diagnostics. */\n'
-    'extern void pdf_reader_debug_checkpoint(const char *stage);',
+    '#if defined(__GNUC__)\n'
+    '__attribute__((weak))\n'
+    '#endif\n'
+    'void pdf_reader_debug_checkpoint(const char *stage) { (void)stage; }',
     "diagnostic declaration",
 )
 
