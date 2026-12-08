@@ -61,7 +61,7 @@ static int read_file(pdf_reader_t *reader, const char *path)
     if(fread(reader->file_data, 1, (size_t)length, file) != (size_t)length)
     {
         fclose(file);
-        pdf_file_pdf_file_free(reader->file_data);
+        pdf_file_free(reader->file_data);
         reader->file_data = NULL;
         return PDF_READER_OPEN_FAILED;
     }
@@ -189,7 +189,7 @@ void pdf_reader_close(pdf_reader_t *reader)
 
     npdf_value_destroy(&reader->page);
     if(reader->document) npdf_document_close(reader->document);
-    free(reader->file_data);
+    pdf_file_free(reader->file_data);
     free(reader->render_data);
 
     memset(reader, 0, sizeof *reader);
