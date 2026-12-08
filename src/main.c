@@ -34,15 +34,15 @@ static pdf_reader_t pdf;
  */
 static kmalloc_arena_t pdf_extra_ram;
 
-static void init_pdf_extra_ram(void)
+static int init_pdf_extra_ram(void)
 {
     pdf_extra_ram.name = "pdf-extra-ram";
     pdf_extra_ram.start = (void *)(uintptr_t)0x8C4E0000u;
     pdf_extra_ram.end = (void *)(uintptr_t)0x8C800000u;
-    pdf_extra_ram.is_default = 1;
+    pdf_extra_ram.is_default = 0; /* Input PDF bytes use this arena explicitly. */
 
     kmalloc_init_arena(&pdf_extra_ram, true);
-    (void)kmalloc_add_arena(&pdf_extra_ram);
+    return kmalloc_add_arena(&pdf_extra_ram);
 }
 static char bookmark_file[FB_PATH_MAX];
 
@@ -242,7 +242,16 @@ static int digit(int key)
 
 int main(void)
 {
-    init_pdf_extra_ram();
+    if(!init_pdf_extra_ram())
+    {
+        dclear(C_WHITE);
+        header("PDF READER");
+        dtext(12, 74, C_RED, "Could not register the PDF memory arena.");
+        dtext(12, 98, C_BLACK, "Restart the calculator and try again.");
+        dupdate();
+        getkey();
+        return 1;
+    }
 
     screen_t screen = HOME;
     memset(&pdf, 0, sizeof pdf);
