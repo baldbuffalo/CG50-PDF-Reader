@@ -31,6 +31,8 @@ fi
 python3 "$ROOT/scripts/patch-nanopdf-page-count.py" "$DEPS"
 # Keep the document-lifetime object cache small on calculator file sources.
 python3 "$ROOT/scripts/patch-nanopdf-file-memory.py" "$DEPS"
+# Show which internal document-open phase is active if the calculator traps.
+python3 "$ROOT/scripts/patch-nanopdf-open-debug.py" "$DEPS"
 
 for file in \
   npdf/npdf.h \
