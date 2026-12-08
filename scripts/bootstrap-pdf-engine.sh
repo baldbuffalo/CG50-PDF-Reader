@@ -39,6 +39,8 @@ python3 "$ROOT/scripts/patch-nanopdf-xref-debug.py" "$DEPS"
 python3 "$ROOT/scripts/patch-nanopdf-xref-map-debug-v2.py" "$DEPS"
 # Reserve the classic-xref map before processing individual records.
 python3 "$ROOT/scripts/patch-nanopdf-xref-reserve.py" "$DEPS"
+# Identify the exact xref row/map operation if the calculator traps.
+python3 "$ROOT/scripts/patch-nanopdf-xref-step-debug.py" "$DEPS"
 
 for file in \
   npdf/npdf.h \
