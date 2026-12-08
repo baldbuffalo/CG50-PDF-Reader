@@ -4,6 +4,55 @@
 #include <stdio.h>
 #include <string.h>
 
+static int create_large_pdf(void)
+{
+    FILE *source = fopen("tests/fixtures/minimal.pdf", "rb");
+    FILE *large = fopen("tests/.large-pdf.pdf", "wb");
+    if(!source || !large)
+    {
+        if(source) fclose(source);
+        if(large) fclose(large);
+        return 0;
+    }
+
+    unsigned char buffer[4096];
+    size_t total = 0;
+    size_t count;
+    while((count = fread(buffer, 1, sizeof buffer, source)) > 0)
+    {
+        if(fwrite(buffer, 1, count, large) != count)
+        {
+            fclose(source);
+            fclose(large);
+            return 0;
+        }
+        total += count;
+    }
+    if(ferror(source))
+    {
+        fclose(source);
+        fclose(large);
+        return 0;
+    }
+    fclose(source);
+
+    memset(buffer, ' ', sizeof buffer);
+    const size_t target_size = 2u * 1024u * 1024u + 4096u;
+    while(total < target_size)
+    {
+        size_t amount = target_size - total;
+        if(amount > sizeof buffer) amount = sizeof buffer;
+        if(fwrite(buffer, 1, amount, large) != amount)
+        {
+            fclose(large);
+            return 0;
+        }
+        total += amount;
+    }
+
+    return fclose(large) == 0;
+}
+
 int main(void)
 {
     pdf_reader_t reader;
@@ -35,6 +84,14 @@ int main(void)
     assert(pdf_reader_open(&reader, "tests/fixtures/not-found.pdf", 0)
         == PDF_READER_OPEN_FAILED);
     pdf_reader_close(&reader);
+
+    assert(create_large_pdf());
+    assert(pdf_reader_open(&reader, "tests/.large-pdf.pdf", 0)
+        == PDF_READER_OK);
+    assert(reader.file_size > 2u * 1024u * 1024u);
+    assert(pdf_reader_render_view(&reader, 380, 160) == PDF_READER_OK);
+    pdf_reader_close(&reader);
+    assert(remove("tests/.large-pdf.pdf") == 0);
 
     puts("PDF raster reader tests passed");
     return 0;
