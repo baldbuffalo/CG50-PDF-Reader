@@ -55,16 +55,22 @@ replace_once(
     "    uint64_t key = ((uint64_t)object_number << 32) |\n"
     "                   (uint64_t)generation;\n"
     "    /* xref chain walked newest-first; first offset seen for an object wins. */\n"
-    "    pdf_reader_debug_checkpoint(\"Checking xref map\");\n"
+    "    snprintf(stage, sizeof(stage), \"Xref entry %lu: map lookup\", sequence);\n"
+    "    pdf_reader_debug_checkpoint(stage);\n"
     "    int key_exists = npdf_imap_contains(&doc->object_offsets, key);\n"
-    "    pdf_reader_debug_checkpoint(\"Xref map lookup complete\");\n"
+    "    snprintf(stage, sizeof(stage), \"Xref entry %lu: map checked\", sequence);\n"
+    "    pdf_reader_debug_checkpoint(stage);\n"
     "    if (!key_exists) {\n"
     "      if ((doc->object_offsets.count + 1) * 4 >=\n"
-    "          doc->object_offsets.capacity * 3)\n"
-    '        pdf_reader_debug_checkpoint("Growing xref offset map");\n'
-    '      pdf_reader_debug_checkpoint("Inserting xref map entry");\n'
+    "          doc->object_offsets.capacity * 3) {\n"
+    "        snprintf(stage, sizeof(stage), \"Xref entry %lu: growing map\", sequence);\n"
+    "        pdf_reader_debug_checkpoint(stage);\n"
+    "      }\n"
+    "      snprintf(stage, sizeof(stage), \"Xref entry %lu: inserting\", sequence);\n"
+    "      pdf_reader_debug_checkpoint(stage);\n"
     "      int inserted = npdf_imap_set(&doc->object_offsets, key, body_offset, 0);\n"
-    "      pdf_reader_debug_checkpoint(inserted ? \"Xref map insert complete\" : \"Xref map insert failed\");\n"
+    "      snprintf(stage, sizeof(stage), \"Xref entry %lu: inserted=%d\", sequence, inserted);\n"
+    "      pdf_reader_debug_checkpoint(stage);\n"
     "    }\n"
     "  }",
     "xref entry offset and map checkpoints",
