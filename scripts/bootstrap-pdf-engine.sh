@@ -37,6 +37,8 @@ python3 "$ROOT/scripts/patch-nanopdf-open-debug.py" "$DEPS"
 python3 "$ROOT/scripts/patch-nanopdf-xref-debug.py" "$DEPS"
 # Upgrade diagnostics on existing checkouts without deleting the dependency cache.
 python3 "$ROOT/scripts/patch-nanopdf-xref-map-debug-v2.py" "$DEPS"
+# Reserve the classic-xref map before processing individual records.
+python3 "$ROOT/scripts/patch-nanopdf-xref-reserve.py" "$DEPS"
 
 for file in \
   npdf/npdf.h \
