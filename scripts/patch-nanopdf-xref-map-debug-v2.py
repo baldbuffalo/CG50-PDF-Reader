@@ -43,13 +43,36 @@ new = """    snprintf(stage, sizeof(stage), "Xref entry %lu: map lookup", sequen
       pdf_reader_debug_checkpoint(stage);
     }"""
 
-if source.count(old) != 1:
+current = """    snprintf(stage, sizeof(stage), "Xref entry %lu: map lookup", sequence);
+    pdf_reader_debug_checkpoint(stage);
+    int key_exists = npdf_imap_contains(&doc->object_offsets, key);
+    snprintf(stage, sizeof(stage), "Xref entry %lu: map checked", sequence);
+    pdf_reader_debug_checkpoint(stage);
+    if (!key_exists) {
+      if ((doc->object_offsets.count + 1) * 4 >=
+          doc->object_offsets.capacity * 3) {
+        snprintf(stage, sizeof(stage), "Xref entry %lu: growing map", sequence);
+        pdf_reader_debug_checkpoint(stage);
+      }
+      snprintf(stage, sizeof(stage), "Xref entry %lu: inserting", sequence);
+      pdf_reader_debug_checkpoint(stage);
+      int inserted = npdf_imap_set(&doc->object_offsets, key, body_offset, 0);
+      snprintf(stage, sizeof(stage), "Xref entry %lu: inserted=%d",
+               sequence, inserted);
+      pdf_reader_debug_checkpoint(stage);
+    }"""
+
+if source.count(old) == 1:
+    source = source.replace(old, new, 1)
+elif source.count(current) == 1:
+    # A clean bootstrap already generates the v2 map-operation block.
+    pass
+else:
     raise SystemExit(
-        "Expected the previous xref map diagnostic block once; "
+        "Expected the old or current xref map diagnostic block exactly once; "
         "the dependency may be unpatched or modified."
     )
 
-source = source.replace(old, new, 1)
 source = source.replace(
     "/* CG50 classic-xref indexing diagnostics. */",
     "/* CG50 classic-xref indexing diagnostics. */\n"
