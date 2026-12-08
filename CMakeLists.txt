@@ -69,6 +69,15 @@ execute_process(
 if(NOT PDF_XREF_DEBUG_PATCH_RESULT EQUAL 0)
   message(FATAL_ERROR "Could not apply classic-xref diagnostics.")
 endif()
+
+execute_process(
+  COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/patch-nanopdf-xref-map-debug-v2.py" "${NANOPDF_DIR}"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  RESULT_VARIABLE PDF_XREF_MAP_DEBUG_PATCH_RESULT
+)
+if(NOT PDF_XREF_MAP_DEBUG_PATCH_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not upgrade classic-xref map diagnostics.")
+endif()
 message(STATUS "NanoPDF calculator crash-stage diagnostics enabled.")
 
 set(NANOPDF_C11_SOURCES
