@@ -50,6 +50,8 @@ if(NOT PDF_FILE_MEMORY_PATCH_RESULT EQUAL 0)
   message(FATAL_ERROR "Could not apply the NanoPDF file-source memory optimization.")
 endif()
 
+# The patch supplies a weak no-op hook for host tests; the calculator UI
+# overrides it with a screen-visible checkpoint implementation.
 execute_process(
   COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/patch-nanopdf-open-debug.py" "${NANOPDF_DIR}"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
