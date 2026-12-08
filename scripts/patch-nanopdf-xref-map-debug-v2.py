@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Install robust, idempotent diagnostics around classic-xref map indexing."""
 from pathlib import Path
-import re
 import sys
 
 root = Path(sys.argv[1]).resolve()
@@ -13,16 +12,13 @@ if marker in source:
     print("Classic xref map-operation diagnostics already applied")
     raise SystemExit(0)
 
-# Replace the whole small helper instead of relying on whitespace-sensitive
-# fragments. This also upgrades checkouts that already have the older xref
-# diagnostics marker but whose map-operation block differs.
-pattern = re.compile(
-    r"static void npdf_store_entry\\s*\\(.*?\\n}\\s*\\n\\s*"
-    r"static int npdf_build_object_offset_cache\\s*\\(",
-    re.DOTALL,
-)
-match = pattern.search(source)
-if not match:
+# Replace the complete helper by stable function-name boundaries. This avoids
+# whitespace-sensitive matching against older diagnostic variants.
+start_token = "static void npdf_store_entry("
+end_token = "static int npdf_build_object_offset_cache("
+start = source.find(start_token)
+end = source.find(end_token, start + len(start_token)) if start >= 0 else -1
+if start < 0 or end < 0:
     raise SystemExit(
         "Could not locate npdf_store_entry() for map diagnostics. "
         "The dependency source was left unchanged."
@@ -76,15 +72,14 @@ static void npdf_store_entry(npdf_document *doc, uint32_t object_number,
   }
 }
 
-static int npdf_build_object_offset_cache("""
-source = source[:match.start()] + replacement + source[match.end():]
+"""
+source = source[:start] + replacement + source[end:]
 
-if marker not in source:
-    anchor = "/* CG50 classic-xref indexing diagnostics. */"
-    if anchor in source:
-        source = source.replace(anchor, anchor + "\\n" + marker, 1)
-    else:
-        source = marker + "\\n" + source
+anchor = "/* CG50 classic-xref indexing diagnostics. */"
+if anchor in source:
+    source = source.replace(anchor, anchor + "\\n" + marker, 1)
+else:
+    source = marker + "\\n" + source
 
 document.write_text(source, encoding="utf-8")
 print("Installed classic xref map-operation diagnostics")
