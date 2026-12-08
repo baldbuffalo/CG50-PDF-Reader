@@ -24,13 +24,15 @@ static int pdf_source_read_at(void *context, size_t offset,
         if(offset < reader->source_cache_offset ||
            offset >= reader->source_cache_offset + reader->source_cache_size)
         {
-            if(offset > (size_t)LONG_MAX ||
-               fseek(file, (long)offset, SEEK_SET) != 0)
+            size_t block_offset =
+                offset - (offset % sizeof reader->source_cache);
+            if(block_offset > (size_t)LONG_MAX ||
+               fseek(file, (long)block_offset, SEEK_SET) != 0)
                 return 0;
             size_t fetched = fread(reader->source_cache, 1,
                 sizeof reader->source_cache, file);
             if(fetched == 0) return 0;
-            reader->source_cache_offset = offset;
+            reader->source_cache_offset = block_offset;
             reader->source_cache_size = fetched;
         }
 
