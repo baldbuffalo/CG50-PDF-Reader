@@ -31,6 +31,18 @@ static void header(const char *title)
     dline(0, 28, DWIDTH - 1, 28, C_BLUE);
 }
 
+/* Called by the PDF engine immediately before risky stages. If the
+ * calculator traps, the last visible label identifies the failing stage. */
+void pdf_reader_debug_checkpoint(const char *stage)
+{
+    dclear(C_WHITE);
+    header("PDF DIAGNOSTICS");
+    dtext(12, 82, C_BLUE, stage);
+    dtext(12, 108, C_BLACK, "If this screen remains,");
+    dtext(12, 124, C_BLACK, "the next operation trapped.");
+    dupdate();
+}
+
 static void footer(const char *left, const char *right)
 {
     dline(0, 199, DWIDTH - 1, 199, C_BLACK);
@@ -175,6 +187,7 @@ static int draw_pdf_page(void)
         return -1;
     }
 
+    pdf_reader_debug_checkpoint("Creating display image");
     image_t *image = image_create((int)pdf.render_width,
         (int)pdf.render_height, IMAGE_RGB565);
     if(!image)
@@ -192,6 +205,7 @@ static int draw_pdf_page(void)
     snprintf(title, sizeof title, "PAGE %u / %u",
         (unsigned)(pdf.page_index + 1), (unsigned)pdf.page_count);
     header(title);
+    pdf_reader_debug_checkpoint("Displaying rendered page");
     dimage(PDF_VIEW_X, PDF_VIEW_Y, image);
     image_free(image);
 
