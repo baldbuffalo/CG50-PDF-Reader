@@ -33,6 +33,8 @@ python3 "$ROOT/scripts/patch-nanopdf-page-count.py" "$DEPS"
 python3 "$ROOT/scripts/patch-nanopdf-file-memory.py" "$DEPS"
 # Show which internal document-open phase is active if the calculator traps.
 python3 "$ROOT/scripts/patch-nanopdf-open-debug.py" "$DEPS"
+# Split classic-xref parsing from object-offset lookup and map insertion.
+python3 "$ROOT/scripts/patch-nanopdf-xref-debug.py" "$DEPS"
 
 for file in \
   npdf/npdf.h \
