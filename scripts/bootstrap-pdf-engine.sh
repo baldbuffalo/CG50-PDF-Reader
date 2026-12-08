@@ -22,6 +22,11 @@ printf '%s\n' \
   | git -C "$DEPS" sparse-checkout set --no-cone --stdin
 git -C "$DEPS" checkout --detach "$PIN"
 
+# Apply the local file-backed input adapter once to the pinned NanoPDF source.
+if ! grep -q "npdf_document_open_source" "$DEPS/npdf/internal/npdf-document.h"; then
+  python3 "$ROOT/scripts/patch-nanopdf-file-source.py" "$DEPS"
+fi
+
 for file in \
   npdf/npdf.h \
   npdf/internal/npdf-render.c \
