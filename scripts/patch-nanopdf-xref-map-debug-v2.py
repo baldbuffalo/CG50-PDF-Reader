@@ -14,7 +14,9 @@ if marker in source:
 
 # Replace the complete helper by stable function-name boundaries. This avoids
 # whitespace-sensitive matching against older diagnostic variants.
-source = source.replace("static unsigned long cg50_xref_entries_checked;\\n", "", 1)\n\nstart_token = "static void npdf_store_entry("
+source = source.replace("static unsigned long cg50_xref_entries_checked;\n", "", 1)
+
+start_token = "static void npdf_store_entry("
 end_token = "static int npdf_build_object_offset_cache("
 start = source.find(start_token)
 end = source.find(end_token, start + len(start_token)) if start >= 0 else -1
