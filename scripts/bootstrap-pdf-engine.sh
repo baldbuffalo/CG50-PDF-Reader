@@ -29,6 +29,8 @@ fi
 
 # Avoid walking and caching every page object just to count pages.
 python3 "$ROOT/scripts/patch-nanopdf-page-count.py" "$DEPS"
+# Keep the document-lifetime object cache small on calculator file sources.
+python3 "$ROOT/scripts/patch-nanopdf-file-memory.py" "$DEPS"
 
 for file in \
   npdf/npdf.h \
