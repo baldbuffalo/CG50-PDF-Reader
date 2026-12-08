@@ -8,19 +8,19 @@ A native PDF page viewer for the Casio fx-CG50. Copy ordinary `.pdf` files to ca
 - Lists up to 128 discovered PDFs using their full paths, and opens each file in place.
 - Renders the visible section of the original PDF page using the pinned NanoPDF pure-C11 renderer.
 - Displays text, vector artwork and supported embedded images together as one page.
-- Converts the viewport to the fx-CG50's RGB565 display format in memory only.
+- Renders in the fx-CG50's native RGB565 full-colour format (65,536 possible colours), without reducing pages to a small fixed palette.
 - Scrolls vertically through long pages and moves between PDF pages.
 - Saves the last opened file and page in `CG50PDF.BMK`.
 - Renders only the visible part of a page at a time to limit temporary framebuffer memory.
 - Leaves the original PDF file unchanged.
 
-The app searches `/storage`, `/fls0` and `/`, merging accessible results and removing duplicate paths when mounts overlap. Directory recursion is limited to 12 levels and the library stores up to 128 results. The maximum PDF file size is currently 2 MiB; actual usable size can be lower if the document needs substantial parser memory.
+The app searches `/storage`, `/fls0` and `/`, merging accessible results and removing duplicate paths when mounts overlap. Directory recursion is limited to 12 levels and the library stores up to 128 results. There is no hard-coded PDF file-size limit. The reader currently loads the complete source PDF into memory because the NanoPDF parser uses an in-memory document buffer; the practical maximum is therefore determined by available heap memory and the memory needed by the document's parser and renderer.
 
 ## Display fidelity and PDF support
 
-The viewer uses the PDF page's coordinates and layout, then rasterizes the visible portion at the calculator's screen resolution. It preserves the page composition as closely as supported by the renderer. It cannot be literally pixel-identical to a laptop: the fx-CG50 has a much smaller 16-bit colour display, so pages are scaled and colours are quantized.
+The viewer uses the PDF page's coordinates and layout, then rasterizes the visible portion at the calculator's 384 × 216 screen resolution. It renders to the fx-CG50's native 16-bit RGB565 display format, which supports 65,536 colours. Pages are scaled to fit the screen, and source colours are rounded to the closest colour the display can represent.
 
-The renderer supports ordinary PDF text, vector paths, common image XObjects and several PDF image encodings. Some advanced PDF features are not fully rendered, including advanced transparency and patterns; JPEG2000 (JPX) decoding is limited to single-tile images, and XFA forms are unsupported. Password-protected/encrypted PDFs and unusual font/image combinations may also fail. Complex documents may exceed the calculator's available memory even when their file size is below the 2 MiB limit.
+The renderer supports ordinary PDF text, vector paths, common image XObjects and several PDF image encodings. Some advanced PDF features are not fully rendered, including advanced transparency and patterns; JPEG2000 (JPX) decoding is limited to single-tile images, and XFA forms are unsupported. Password-protected/encrypted PDFs and unusual font/image combinations may also fail. Complex or very large documents may exceed the calculator's available working memory even though there is no artificial file-size threshold.
 
 ## Build on WSL Ubuntu
 
