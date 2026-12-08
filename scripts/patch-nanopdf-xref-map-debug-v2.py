@@ -14,7 +14,7 @@ if marker in source:
 
 # Replace the complete helper by stable function-name boundaries. This avoids
 # whitespace-sensitive matching against older diagnostic variants.
-start_token = "static void npdf_store_entry("
+source = source.replace("static unsigned long cg50_xref_entries_checked;\\n", "", 1)\n\nstart_token = "static void npdf_store_entry("
 end_token = "static int npdf_build_object_offset_cache("
 start = source.find(start_token)
 end = source.find(end_token, start + len(start_token)) if start >= 0 else -1
@@ -24,11 +24,11 @@ if start < 0 or end < 0:
         "The dependency source was left unchanged."
     )
 
-replacement = """static unsigned long cg50_xref_map_sequence;
+replacement = """static unsigned long cg50_xref_entries_checked;
 
 static void npdf_store_entry(npdf_document *doc, uint32_t object_number,
                              uint16_t generation, uint64_t header_offset) {
-  unsigned long sequence = ++cg50_xref_map_sequence;
+  unsigned long sequence = ++cg50_xref_entries_checked;
   char stage[48];
   size_t body_offset = 0;
   snprintf(stage, sizeof(stage), "Xref entry %lu: checking", sequence);
