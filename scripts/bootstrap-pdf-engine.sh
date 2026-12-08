@@ -27,6 +27,9 @@ if ! grep -q "npdf_document_open_source" "$DEPS/npdf/internal/npdf-document.h"; 
   python3 "$ROOT/scripts/patch-nanopdf-file-source.py" "$DEPS"
 fi
 
+# Avoid walking and caching every page object just to count pages.
+python3 "$ROOT/scripts/patch-nanopdf-page-count.py" "$DEPS"
+
 for file in \
   npdf/npdf.h \
   npdf/internal/npdf-render.c \
