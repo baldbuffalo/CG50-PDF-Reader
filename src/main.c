@@ -1,9 +1,7 @@
 #include <gint/display.h>
 #include <gint/image.h>
 #include <gint/keyboard.h>
-#include <gint/kmalloc.h>
 #include <stdio.h>
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,26 +22,6 @@ static int count, selected, scroll, jump_len;
 static char jump_text[6], error_text[72];
 static pdf_reader_t pdf;
 
-/*
- * The fx-CG50 has 8 MiB of DRAM. Use only the hardware-verified region
- * 0x0C4E0000..0x0C7FFFFF (P1: 0x8C4E0000..0x8C800000).
- *
- * Do not include the lower DRAM range: it contains OS data, the add-in
- * stack/scratch area, and the OS sys_malloc heap. The top 3200 KiB region
- * is documented as untouched by the OS, apps, add-in launch, and boot.
- */
-static kmalloc_arena_t pdf_extra_ram;
-
-static int init_pdf_extra_ram(void)
-{
-    pdf_extra_ram.name = "pdf-extra-ram";
-    pdf_extra_ram.start = (void *)(uintptr_t)0x8C4E0000u;
-    pdf_extra_ram.end = (void *)(uintptr_t)0x8C800000u;
-    pdf_extra_ram.is_default = 0; /* Input PDF bytes use this arena explicitly. */
-
-    kmalloc_init_arena(&pdf_extra_ram, true);
-    return kmalloc_add_arena(&pdf_extra_ram);
-}
 static char bookmark_file[FB_PATH_MAX];
 
 static void header(const char *title)
@@ -242,17 +220,6 @@ static int digit(int key)
 
 int main(void)
 {
-    if(!init_pdf_extra_ram())
-    {
-        dclear(C_WHITE);
-        header("PDF READER");
-        dtext(12, 74, C_RED, "Could not register the PDF memory arena.");
-        dtext(12, 98, C_BLACK, "Restart the calculator and try again.");
-        dupdate();
-        getkey();
-        return 1;
-    }
-
     screen_t screen = HOME;
     memset(&pdf, 0, sizeof pdf);
     home();
