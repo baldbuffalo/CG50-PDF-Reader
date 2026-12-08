@@ -21,8 +21,11 @@ typedef enum {
 typedef struct {
     npdf_document *document;
     npdf_value page;
-    uint8_t *file_data;
     size_t file_size;
+    void *source_handle;
+    size_t source_cache_offset;
+    size_t source_cache_size;
+    uint8_t source_cache[4096];
     char path[PDF_READER_PATH_MAX];
     size_t page_count;
     size_t page_index;
