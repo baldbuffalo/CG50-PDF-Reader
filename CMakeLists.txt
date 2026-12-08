@@ -45,6 +45,7 @@ target_include_directories(nanopdf-c
     "${NANOPDF_DIR}/src/third_party"
 )
 target_compile_features(nanopdf-c PUBLIC c_std_11)
+target_compile_definitions(nanopdf-c PRIVATE MINIZ_NO_TIME)
 target_compile_options(nanopdf-c PRIVATE -Os -ffunction-sections -fdata-sections)
 target_link_libraries(nanopdf-c PUBLIC m)
 
