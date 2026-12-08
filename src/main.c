@@ -25,21 +25,19 @@ static char jump_text[6], error_text[72];
 static pdf_reader_t pdf;
 
 /*
- * The fx-CG50 has a large DRAM area that is not part of the normal gint
- * malloc arenas. Hardware memory-map research identifies 0x0C1E0000 through
- * 0x0C7FFFFF as unused by the OS after add-in launch. The P1 cached mapping
- * is 0x8C1E0000 through 0x8C800000 (end exclusive).
+ * The fx-CG50 has 8 MiB of DRAM. Use only the hardware-verified region
+ * 0x0C4E0000..0x0C7FFFFF (P1: 0x8C4E0000..0x8C800000).
  *
- * Expose this memory to malloc so the PDF source buffer and renderer can use
- * it. Keep allocation failures checked normally; never continue with a NULL
- * pointer if the calculator is genuinely out of memory.
+ * Do not include the lower DRAM range: it contains OS data, the add-in
+ * stack/scratch area, and the OS sys_malloc heap. The top 3200 KiB region
+ * is documented as untouched by the OS, apps, add-in launch, and boot.
  */
 static kmalloc_arena_t pdf_extra_ram;
 
 static void init_pdf_extra_ram(void)
 {
     pdf_extra_ram.name = "pdf-extra-ram";
-    pdf_extra_ram.start = (void *)(uintptr_t)0x8C1E0000u;
+    pdf_extra_ram.start = (void *)(uintptr_t)0x8C4E0000u;
     pdf_extra_ram.end = (void *)(uintptr_t)0x8C800000u;
     pdf_extra_ram.is_default = 1;
 
