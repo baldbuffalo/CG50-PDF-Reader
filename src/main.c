@@ -1,6 +1,7 @@
 #include <gint/display.h>
 #include <gint/image.h>
 #include <gint/keyboard.h>
+#include <gint/kmalloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,29 @@ static char files[FB_MAX_FILES][FB_PATH_MAX];
 static int count, selected, scroll, jump_len;
 static char jump_text[6], error_text[72];
 static pdf_reader_t pdf;
+
+/*
+ * The fx-CG50 has a large DRAM area that is not part of the normal gint
+ * malloc arenas. Hardware memory-map research identifies 0x0C1E0000 through
+ * 0x0C7FFFFF as unused by the OS after add-in launch. The P1 cached mapping
+ * is 0x8C1E0000 through 0x8C800000 (end exclusive).
+ *
+ * Expose this memory to malloc so the PDF source buffer and renderer can use
+ * it. Keep allocation failures checked normally; never continue with a NULL
+ * pointer if the calculator is genuinely out of memory.
+ */
+static kmalloc_arena_t pdf_extra_ram;
+
+static void init_pdf_extra_ram(void)
+{
+    pdf_extra_ram.name = "pdf-extra-ram";
+    pdf_extra_ram.start = (void *)(uintptr_t)0x8C1E0000u;
+    pdf_extra_ram.end = (void *)(uintptr_t)0x8C800000u;
+    pdf_extra_ram.is_default = 1;
+
+    kmalloc_init_arena(&pdf_extra_ram, true);
+    (void)kmalloc_add_arena(&pdf_extra_ram);
+}
 static char bookmark_file[FB_PATH_MAX];
 
 static void header(const char *title)
@@ -219,6 +243,8 @@ static int digit(int key)
 
 int main(void)
 {
+    init_pdf_extra_ram();
+
     screen_t screen = HOME;
     memset(&pdf, 0, sizeof pdf);
     home();
