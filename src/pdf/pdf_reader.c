@@ -22,11 +22,6 @@ static int read_file(pdf_reader_t *reader, const char *path)
         fclose(file);
         return PDF_READER_OPEN_FAILED;
     }
-    if((unsigned long)length > PDF_READER_MAX_FILE_BYTES)
-    {
-        fclose(file);
-        return PDF_READER_TOO_LARGE;
-    }
     if(fseek(file, 0, SEEK_SET) != 0)
     {
         fclose(file);
@@ -418,7 +413,6 @@ const char *pdf_reader_result_message(pdf_reader_result_t result)
     {
     case PDF_READER_OK: return "Ready";
     case PDF_READER_OPEN_FAILED: return "Could not read this PDF from storage";
-    case PDF_READER_TOO_LARGE: return "PDF is larger than the 2 MB limit";
     case PDF_READER_OUT_OF_MEMORY: return "Not enough calculator memory for this PDF";
     case PDF_READER_PARSE_FAILED: return "This PDF could not be parsed";
     case PDF_READER_NO_PAGES: return "No pages were found in this PDF";
