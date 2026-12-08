@@ -75,7 +75,7 @@ target_include_directories(cg50_pdf_reader PRIVATE
   "${NANOPDF_DIR}/src/third_party"
 )
 target_compile_features(cg50_pdf_reader PRIVATE c_std_11)
-target_compile_definitions(cg50_pdf_reader PRIVATE _DEFAULT_SOURCE)
+target_compile_definitions(cg50_pdf_reader PRIVATE _DEFAULT_SOURCE CG50PDF_USE_GINT_HEAP)
 target_compile_options(cg50_pdf_reader PRIVATE -Wall -Wextra -Os -g -flto -ffunction-sections -fdata-sections)
 target_link_libraries(cg50_pdf_reader PRIVATE nanopdf-c Gint::Gint m)
 generate_g3a(TARGET cg50_pdf_reader OUTPUT "CG50PDF.g3a" NAME "PDF Reader" ICONS assets-cg/icon-uns.png assets-cg/icon-sel.png)
