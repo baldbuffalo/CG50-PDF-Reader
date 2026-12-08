@@ -35,6 +35,8 @@ python3 "$ROOT/scripts/patch-nanopdf-file-memory.py" "$DEPS"
 python3 "$ROOT/scripts/patch-nanopdf-open-debug.py" "$DEPS"
 # Split classic-xref parsing from object-offset lookup and map insertion.
 python3 "$ROOT/scripts/patch-nanopdf-xref-debug.py" "$DEPS"
+# Upgrade diagnostics on existing checkouts without deleting the dependency cache.
+python3 "$ROOT/scripts/patch-nanopdf-xref-map-debug-v2.py" "$DEPS"
 
 for file in \
   npdf/npdf.h \
