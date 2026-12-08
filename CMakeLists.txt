@@ -32,6 +32,15 @@ if(NOT EXISTS "${NANOPDF_DIR}/npdf/npdf.h")
   message(FATAL_ERROR "PDF renderer setup completed but npdf/npdf.h is still missing.")
 endif()
 
+execute_process(
+  COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/patch-nanopdf-page-count.py" "${NANOPDF_DIR}"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  RESULT_VARIABLE PDF_PAGE_COUNT_PATCH_RESULT
+)
+if(NOT PDF_PAGE_COUNT_PATCH_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not apply the NanoPDF page-count memory optimization.")
+endif()
+
 set(NANOPDF_C11_SOURCES
   "${NANOPDF_DIR}/npdf/internal/npdf-log.c"
   "${NANOPDF_DIR}/npdf/internal/npdf-stream.c"
