@@ -60,6 +60,7 @@ execute_process(
 if(NOT PDF_OPEN_DEBUG_PATCH_RESULT EQUAL 0)
   message(FATAL_ERROR "Could not apply NanoPDF open-stage diagnostics.")
 endif()
+message(STATUS "NanoPDF calculator crash-stage diagnostics enabled.")
 
 set(NANOPDF_C11_SOURCES
   "${NANOPDF_DIR}/npdf/internal/npdf-log.c"
