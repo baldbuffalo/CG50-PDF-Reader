@@ -1,82 +1,78 @@
 #include "pdf_reader.h"
 
 #include <math.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(CG50PDF_USE_GINT_HEAP)
-#include <gint/kmalloc.h>
-static uint8_t *pdf_file_alloc(size_t size)
-{
-    return (uint8_t *)kmalloc(size, "pdf-extra-ram");
-}
-static void pdf_file_free(void *ptr)
-{
-    kfree(ptr);
-}
-#else
-static uint8_t *pdf_file_alloc(size_t size)
-{
-    return (uint8_t *)malloc(size);
-}
-static void pdf_file_free(void *ptr)
-{
-    free(ptr);
-}
-#endif
+#define PDF_SOURCE_CACHE_SIZE 4096
 
-static int read_file(pdf_reader_t *reader, const char *path)
+/* Random-access reader for a PDF held in calculator storage. Only one 4 KiB
+ * block is resident at a time; NanoPDF requests the offsets it needs. */
+static int pdf_source_read_at(void *context, size_t offset,
+                              uint8_t *dst, size_t length)
+{
+    pdf_reader_t *reader = (pdf_reader_t *)context;
+    if(!reader || !reader->source_handle ||
+       offset > reader->file_size || length > reader->file_size - offset)
+        return 0;
+    FILE *file = (FILE *)reader->source_handle;
+
+    while(length > 0)
+    {
+        if(offset < reader->source_cache_offset ||
+           offset >= reader->source_cache_offset + reader->source_cache_size)
+        {
+            if(offset > (size_t)LONG_MAX ||
+               fseek(file, (long)offset, SEEK_SET) != 0)
+                return 0;
+            size_t fetched = fread(reader->source_cache, 1,
+                sizeof reader->source_cache, file);
+            if(fetched == 0) return 0;
+            reader->source_cache_offset = offset;
+            reader->source_cache_size = fetched;
+        }
+
+        size_t in_cache = offset - reader->source_cache_offset;
+        size_t available = reader->source_cache_size - in_cache;
+        size_t amount = length < available ? length : available;
+        memcpy(dst, reader->source_cache + in_cache, amount);
+        dst += amount;
+        offset += amount;
+        length -= amount;
+    }
+    return 1;
+}
+
+static int open_file_source(pdf_reader_t *reader, const char *path)
 {
     FILE *file = fopen(path, "rb");
     if(!file) return PDF_READER_OPEN_FAILED;
-
     if(fseek(file, 0, SEEK_END) != 0)
     {
         fclose(file);
         return PDF_READER_OPEN_FAILED;
     }
-
     long length = ftell(file);
-    if(length <= 0)
+    if(length <= 0 || fseek(file, 0, SEEK_SET) != 0)
     {
         fclose(file);
         return PDF_READER_OPEN_FAILED;
     }
-    if(fseek(file, 0, SEEK_SET) != 0)
-    {
-        fclose(file);
-        return PDF_READER_OPEN_FAILED;
-    }
-
-    /* Keep the complete source file in the dedicated, hardware-verified
-       DRAM arena. The parser's smaller allocations remain in normal heaps. */
-    reader->file_data = pdf_file_alloc((size_t)length);
-    if(!reader->file_data)
-    {
-        fclose(file);
-        return PDF_READER_OUT_OF_MEMORY;
-    }
-
-    if(fread(reader->file_data, 1, (size_t)length, file) != (size_t)length)
-    {
-        fclose(file);
-        pdf_file_free(reader->file_data);
-        reader->file_data = NULL;
-        return PDF_READER_OPEN_FAILED;
-    }
-
-    fclose(file);
+    reader->source_handle = file;
     reader->file_size = (size_t)length;
+    reader->source_cache_offset = 0;
+    reader->source_cache_size = 0;
     return PDF_READER_OK;
 }
-(const npdf_value *page, double box[4])
+
+static int get_page_box(const npdf_value *page, double box[4])
 {
     const npdf_value *value = npdf_value_dict_get_const(page, "CropBox");
     if(!value) value = npdf_value_dict_get_const(page, "MediaBox");
-
-    if(value && value->kind == NPDF_VALUE_ARRAY
-        && npdf_value_array_length(value) >= 4)
+    if(value && value->kind == NPDF_VALUE_ARRAY &&
+       npdf_value_array_length(value) >= 4)
     {
         for(size_t i = 0; i < 4; i++)
         {
@@ -88,15 +84,11 @@ static int read_file(pdf_reader_t *reader, const char *path)
     }
     else
     {
-        box[0] = 0.0;
-        box[1] = 0.0;
-        box[2] = 595.0;
-        box[3] = 842.0;
+        box[0] = 0.0; box[1] = 0.0; box[2] = 595.0; box[3] = 842.0;
     }
-
-    return isfinite(box[0]) && isfinite(box[1])
-        && isfinite(box[2]) && isfinite(box[3])
-        && box[2] > box[0] && box[3] > box[1];
+    return isfinite(box[0]) && isfinite(box[1]) &&
+        isfinite(box[2]) && isfinite(box[3]) &&
+        box[2] > box[0] && box[3] > box[1];
 }
 
 static int inherit_page_attributes(pdf_reader_t *reader)
@@ -189,7 +181,7 @@ void pdf_reader_close(pdf_reader_t *reader)
 
     npdf_value_destroy(&reader->page);
     if(reader->document) npdf_document_close(reader->document);
-    pdf_file_free(reader->file_data);
+    if(reader->source_handle) fclose((FILE *)reader->source_handle);
     free(reader->render_data);
 
     memset(reader, 0, sizeof *reader);
@@ -207,15 +199,15 @@ pdf_reader_result_t pdf_reader_open(pdf_reader_t *reader,
 
     memcpy(reader->path, path, path_length + 1);
 
-    pdf_reader_result_t file_result = (pdf_reader_result_t)read_file(reader, path);
+    pdf_reader_result_t file_result = (pdf_reader_result_t)open_file_source(reader, path);
     if(file_result != PDF_READER_OK)
     {
         pdf_reader_close(reader);
         return file_result;
     }
 
-    if(!npdf_document_open(reader->file_data, reader->file_size,
-            &reader->document))
+    if(!npdf_document_open_source(pdf_source_read_at, reader,
+            reader->file_size, &reader->document))
     {
         pdf_reader_close(reader);
         return PDF_READER_PARSE_FAILED;
